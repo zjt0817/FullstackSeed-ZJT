@@ -33,7 +33,7 @@ export class PublicConfigController {
 
   /**
    * 优先用显式配置（部署到 nginx/域名后由 .env 指定）；
-   * 否则按请求的 Host 拼——本机内网共享时就是 `http://192.168.1.230:4000`。
+   * 否则按请求的 Host 拼——本机内网共享时就是 `http://10.0.0.12:4000`。
    * 前端经 vite 代理访问时 Host 带的是 5173，所以端口一律取后端自己的 PORT。
    */
   private resolveApiBase(req: Request): string {

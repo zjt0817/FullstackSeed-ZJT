@@ -17,14 +17,14 @@ const controllerWithEnv = (env: Record<string, unknown>) =>
 describe('PublicConfigController.apiBaseUrl', () => {
   it('经前端代理访问时，用 Host 的主机名 + 后端端口', () => {
     const controller = controllerWithEnv({ PORT: 4000 });
-    const result = controller.getConfig(request('192.168.1.230:5173'));
-    expect(result.apiBaseUrl).toBe('http://192.168.1.230:4000');
+    const result = controller.getConfig(request('10.0.0.12:5173'));
+    expect(result.apiBaseUrl).toBe('http://10.0.0.12:4000');
   });
 
   it('直连后端端口时保持原样', () => {
     const controller = controllerWithEnv({ PORT: 4000 });
-    expect(controller.getConfig(request('192.168.1.230:4000')).apiBaseUrl).toBe(
-      'http://192.168.1.230:4000',
+    expect(controller.getConfig(request('10.0.0.12:4000')).apiBaseUrl).toBe(
+      'http://10.0.0.12:4000',
     );
   });
 
@@ -47,7 +47,7 @@ describe('PublicConfigController.apiBaseUrl', () => {
 
   it('透出公网图片前缀与站点地址，空值返回空串而不是 undefined', () => {
     const result = controllerWithEnv({ PORT: 4000 }).getConfig(
-      request('192.168.1.230:5173'),
+      request('10.0.0.12:5173'),
     );
     expect(result.uploadPublicBaseUrl).toBe('');
     expect(result.webOrigin).toBe('');
