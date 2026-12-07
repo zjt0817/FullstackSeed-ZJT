@@ -4,6 +4,17 @@ FullstackSeed 是一个面向中后台与 AI 业务的全栈项目开发框架 /
 
 项目采用前后端分离架构，同时包含管理后台、NestJS API 服务和面向访客的客服 H5。业务模块可以沿用项目内 Demo 与公共组件继续扩展，无需重复搭建基础设施。
 
+## 仓库
+
+- 主仓库：[`zjt0817/FullstackSeed-ZJT`](https://github.com/zjt0817/FullstackSeed-ZJT)
+- 克隆：
+
+```powershell
+git clone https://github.com/zjt0817/FullstackSeed-ZJT.git FullstackSeed
+```
+
+上游来源 [`fancyhejianyang/FullstackSeed`](https://github.com/fancyhejianyang/FullstackSeed) 作为只读参照，本仓库的实际开发与发布以 `origin`（即 `FullstackSeed-ZJT`）为准。
+
 ## 项目组成
 
 | 子项目 | 技术与职责 | 默认地址 |
@@ -81,6 +92,13 @@ FullstackSeed/
 | `server/src/migrations/` | 表结构只由迁移管理（`synchronize` 已关闭），历史迁移归档在 `migrations/archive/` |
 
 ## 快速开始
+
+### 0. 获取代码
+
+```powershell
+git clone https://github.com/zjt0817/FullstackSeed-ZJT.git FullstackSeed
+Set-Location FullstackSeed
+```
 
 ### 1. 环境准备
 

@@ -1,5 +1,15 @@
 # CHANGELOG
 
+### 2026-12-07 迁移主仓库到 `zjt0817/FullstackSeed-ZJT`
+
+- 代码托管迁到 [`zjt0817/FullstackSeed-ZJT`](https://github.com/zjt0817/FullstackSeed-ZJT)：不再是 fork，独立仓库承载全量 503 个提交历史。
+- 本地 `git remote` 三层：`origin`（ZJT，可写，默认推送）、`upstream`（`fancyhejianyang/FullstackSeed`，只读参照）、`fork`（旧 fork，保留作备份）。
+- 补齐历史：本地仓原先是对上游的浅克隆（`.git/shallow` 停在 `640aed1`），推空仓库时 `did not receive expected object` 失败；`git fetch --unshallow upstream` 补全 431 个祖先提交后推送成功。
+- README 增加「仓库」小节与 `git clone` 步骤，快速开始补第 0 步。
+- 整理入册的 8 个提交：`.gitignore` 排除 `browser-extension/miaoshou-official/`（31MB 第三方插件解包产物）、`server/scripts/backups/`、`deploy/dist/`；其余按后端妙手链路、前端工作台、1688 插件、文档与 Skill、部署文档、运维脚本、离线工具分组。
+- 修 3 个只在 CI 失败的用例：DashScope 生图断言补 `parameters.size`，`storage-config.service.spec` 显式注入 `UPLOAD_PUBLIC_BASE_URL`（原先依赖未入库的 `server/storage/storage-config.json`）。
+- 验证：后端 133 套件 / 1643 用例全过，前端 `type-check` 与生产构建通过，新仓库 CI 绿灯。
+
 ### 2026-11-28 项目生图逻辑切换为 1688 七槽套图（1:1）
 
 - 新增 `server/src/channels/miaoshou/temu/temu-1688-suite-presets.ts`：把 1688 官方采购助手 AI 作图的真实 prompt 结构固化为默认预设——白底主图 / 主图1 / 主图2 / 细节1 / 细节2 / 场景1 / 场景2 共 7 张，另加 1 张项目尺寸图（第 8 张）。每条带 `【1688套图｜slot】` 内部标记；结构为 `风格｜光线｜空间｜质感 + 镜头指令`，7 组真实风格前缀按品类粗粒度路由。
