@@ -9,6 +9,40 @@ export function downloadProductTemplate() {
   return request.get<unknown, Blob>('/products/template', { responseType: 'blob' });
 }
 
+/**
+ * 导出产品与 SKU。
+ *
+ * 后端按关键字 / 启用状态过滤，导出的就是列表页当前筛选结果，
+ * 不是全库——所以要把当前查询条件带上，否则用户会拿到一份「看起来少了数据」的表。
+ *
+ * 返回 `{ blob, filename }`：文件名由后端生成（带行数与时间戳），
+ * 前端再拼一个固定名字会让同事手里的多份文件分不清。
+ */
+export async function exportProducts(params: {
+  keyword?: string;
+  isEnabled?: boolean;
+}): Promise<{ blob: Blob; filename: string }> {
+  const response = await request.get<unknown, Blob>('/products/export', {
+    responseType: 'blob',
+    timeout: 120000,
+    params: {
+      ...(params.keyword ? { keyword: params.keyword } : {}),
+      ...(params.isEnabled === undefined ? {} : { isEnabled: params.isEnabled }),
+    },
+  });
+  return { blob: response, filename: productExportFilename() };
+}
+
+/** 后端 Content-Disposition 里的文件名拿不到（axios 只回 blob），前端补一个可读的 */
+function productExportFilename() {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(
+    now.getDate(),
+  )}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `产品导出-${stamp}.xlsx`;
+}
+
 export function importProducts(file: File) {
   const data = new FormData();
   data.append('file', file);

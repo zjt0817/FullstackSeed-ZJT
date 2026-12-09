@@ -369,7 +369,7 @@ async function runBatchDelete() {
   }
 }
 
-// 暴露方法供父组件扩展（增删改后刷新、批量选择等）
+// 暴露方法供父组件扩展（增删改后刷新、批量选择、导出当前筛选等）
 defineExpose({
   refresh: fetchData,
   search: handleSearch,
@@ -377,6 +377,21 @@ defineExpose({
   getSelectedRows,
   canBatchDelete,
   runBatchDelete,
+  /**
+   * 当前查询条件。
+   *
+   * 「导出」必须导「用户正在看的那批」，而不是全库：
+   * 用 `{...searchModel}` 返回浅拷贝，避免父组件改到内部状态导致列表与导出不一致。
+   * 空值键会被过滤，避免把空字符串当成过滤条件传给后端。
+   */
+  currentFilters: () => {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(searchModel)) {
+      if (value === '' || value === null || value === undefined) continue;
+      result[key] = value;
+    }
+    return result;
+  },
 });
 
 onMounted(fetchData);

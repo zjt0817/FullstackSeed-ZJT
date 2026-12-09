@@ -5,6 +5,7 @@ import { listMiaoshouFullBoxItems, publishMiaoshouFullItems } from '@/api/sourci
 import { loadRecords, removeRecord, todayStats, updateRecord } from './ledgerStore';
 import { idempotencyKeyFor, releaseIdempotencyKey } from '@/utils/idempotency';
 import type { WriteRecord } from './types';
+import PublishJobDialog from './PublishJobDialog.vue';
 
 const emit = defineEmits<{
   (event: 'view', record: WriteRecord): void;
@@ -18,6 +19,7 @@ const range = ref<'all' | 'today' | 'week'>('all');
 const collectedToday = ref(0);
 const detail = ref<WriteRecord | null>(null);
 const publishingId = ref('');
+const publishJobVisible = ref(false);
 
 const stats = computed(() => {
   const base = todayStats(records.value);
@@ -141,6 +143,7 @@ defineExpose({ refresh });
           <el-option label="近 7 天" value="week" />
         </el-select>
         <el-button size="small" @click="refresh">刷新</el-button>
+        <el-button size="small" type="primary" plain @click="publishJobVisible = true">批量发布</el-button>
       </div>
 
       <el-table :data="filtered" height="520" empty-text="还没有写入记录，先在商品处理台写入一条">
@@ -180,6 +183,8 @@ defineExpose({ refresh });
       </el-table>
     </section>
   </div>
+
+  <PublishJobDialog v-model:visible="publishJobVisible" />
 </template>
 
 <style scoped>

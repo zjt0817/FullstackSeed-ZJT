@@ -11,6 +11,7 @@ import { formatDateTime } from '@/utils/format';
 import {
   batchDeleteProducts,
   downloadProductTemplate,
+  exportProducts,
   importProducts,
   type ProductImportResult,
   deleteProduct,
@@ -21,11 +22,16 @@ import {
 } from '@/api/productCatalog';
 import Edit from './Edit.vue';
 
-const tableRef = ref<{ refresh: () => Promise<void>; runBatchDelete: () => Promise<void> }>();
+const tableRef = ref<{
+  refresh: () => Promise<void>;
+  runBatchDelete: () => Promise<void>;
+  currentFilters: () => Record<string, unknown>;
+}>();
 const editVisible = ref(false);
 const editingRow = ref<Product | null>(null);
 const fileInput = ref<HTMLInputElement>();
 const exporting = ref(false);
+const exportingList = ref(false);
 const importing = ref(false);
 const resultVisible = ref(false);
 const importResult = ref<ProductImportResult>({ importedCount: 0, errors: [] });
@@ -44,6 +50,43 @@ async function exportTemplate() {
   }
 }
 
+/**
+ * 导出当前列表。
+ *
+ * 带上表格当前筛选条件，导出的就是「用户正在看的那批」，不是全库。
+ * 用 Blob + a[download] 而不是 window.open：后者会被弹窗拦截，也无法指定文件名。
+ */
+async function exportList() {
+  exportingList.value = true;
+  try {
+    const filters = tableRef.value?.currentFilters?.() ?? {};
+    const keyword =
+      typeof filters.keyword === 'string' ? filters.keyword : undefined;
+    const enabledRaw = filters.isEnabled;
+    const isEnabled =
+      enabledRaw === true || enabledRaw === 'true'
+        ? true
+        : enabledRaw === false || enabledRaw === 'false'
+          ? false
+          : undefined;
+
+    const { blob, filename } = await exportProducts({ keyword, isEnabled });
+    // 空结果也是合法文件：不报错，但要说清「导了什么」，避免用户以为下载失败
+    if (blob.size < 2000) {
+      ElMessage.info('当前筛选条件没有匹配的产品，已导出空表');
+    } else {
+      ElMessage.success(`已导出 ${filename}`);
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } finally {
+    exportingList.value = false;
+  }
+}
 async function handleImport(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -138,8 +181,9 @@ function batchDeleteRequest(payload: { ids: Array<number | string> }) {
     >
       <template #toolbar>
         <Button perm="Product.create" @click="openCreate">新增产品</Button>
-        <Button perm="Product.read" icon="Download" :auto-type="false" :type="getPermissionActionColor('Product.export')" :loading="exporting" @click="exportTemplate">模板导出</Button>
+        <Button perm="Product.read" icon="Document" :auto-type="false" :type="getPermissionActionColor('Product.export')" :loading="exporting" @click="exportTemplate">下载模板</Button>
         <Button perm="Product.create" icon="Upload" :auto-type="false" :type="getPermissionActionColor('Product.import')" :loading="importing" @click="fileInput?.click()">Excel 导入</Button>
+        <Button perm="Product.read" icon="Download" :auto-type="false" :loading="exportingList" @click="exportList">导出当前列表</Button>
         <Button perm="Product.batchDelete" :confirm="false" @click="tableRef?.runBatchDelete()">
           批量删除
         </Button>
