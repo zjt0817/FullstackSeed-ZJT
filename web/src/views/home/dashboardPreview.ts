@@ -335,7 +335,6 @@ export function previewWidget(widget: WidgetConfig): DashboardWidget {
           { id: 'product', title: '产品库', detail: '进入模块' },
           { id: 'sku', title: 'SKU 库', detail: '进入模块' },
           { id: 'articles', title: '文章创作', detail: '进入模块' },
-          { id: 'articles', title: '文章创作', detail: '进入模块' },
           {
             id: 'contentGeneration',
             title: '生成记录',

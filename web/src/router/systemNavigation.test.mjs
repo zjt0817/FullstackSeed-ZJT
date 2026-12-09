@@ -7,6 +7,29 @@ import { parse, compileTemplate } from '@vue/compiler-sfc';
 import ts from 'typescript';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+/**
+ * 把 permissionTree.ts 转成可 require 的模块，供 role/Edit.vue 的 setup 使用。
+ *
+ * role/Edit.vue 的权限树来自 `./permissionTree`，测试里的 require 替身如果直接返回 {}，
+ * buildPermissionTree 就是 undefined，用例会以 TypeError 失败 —— 那是测试替身的问题，
+ * 不是业务代码退化。这里按真实实现加载一次，保持与产品行为一致。
+ */
+const permissionTreeSource = await readFile(
+  new URL('../views/role/permissionTree.ts', import.meta.url),
+  'utf8',
+);
+const permissionTree = await import(
+  `data:text/javascript;base64,${Buffer.from(
+    ts.transpileModule(permissionTreeSource, {
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText,
+  ).toString('base64')}`
+);
+
 const source = await read('./index.ts');
 const compile = (text) =>
   ts.transpileModule(text, {
@@ -123,6 +146,11 @@ test('menu tabs only expose scope to admins and role containers do not duplicate
         if (name === 'vue-router')
           return { useRoute: () => route, useRouter: () => ({ replace() {} }) };
         if (name === '@/stores/user') return { useUserStore: () => user };
+        // role/Edit.vue 现在依赖 ./permissionTree 的真实实现（构建权限树）。
+        // 原来这里统一返回 {} 会让 buildPermissionTree 变成 undefined，
+        // 需要把测试文件同目录的真实模块转出去，而不是拿空对象顶替。
+        if (name === './permissionTree' || name === '@/views/role/permissionTree')
+          return permissionTree;
         return {};
       },
       exports,
@@ -139,11 +167,19 @@ test('menu tabs only expose scope to admins and role containers do not duplicate
     user.isAdmin = true;
     assert.equal(tabs.activeTab.value, 'scope');
     const editor = scope.run(() =>
-      setup(role, ['menuTree', 'basePermissions', 'permissionTreeData']),
+      setup(role, ['menuTree', 'modules', 'permissionTreeData']),
     );
-    editor.basePermissions.value = [
-      { code: 'read', name: '查看' },
-      { code: 'update', name: '编辑' },
+    // 权限来源从旧的 basePermissions 扁平列表改成了 PermissionModule：
+    // { code, name, actions: [{ code, name }] }
+    editor.modules.value = [
+      {
+        code: 'LogRecord',
+        name: '操作日志',
+        actions: [
+          { code: 'read', name: '查看' },
+          { code: 'update', name: '编辑' },
+        ],
+      },
     ];
     editor.menuTree.value = [
       {

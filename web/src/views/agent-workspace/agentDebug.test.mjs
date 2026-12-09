@@ -8,6 +8,7 @@ import ts from "typescript";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const workspace = await read("./Index.vue");
 const panel = await read("./components/AgentDebugPanel.vue");
+const sidebar = await read("./components/AgentSidebar.vue");
 const entry = await read("../knowledge-ai-chat/Index.vue");
 const compile = (source) =>
   ts.transpileModule(source, {
@@ -110,6 +111,112 @@ function workspaceHarness(debug = true) {
         return {
           createAgentProgressPoller: () => ({ start() {}, stop() {} }),
           agentProgressText: () => "处理中",
+        };
+      /**
+       * useAgentMedia 的测试替身。
+       *
+       * 真实实现依赖 element-plus 与上传接口，纯函数测试里不适合整条加载；
+       * 但若全部做成空实现，下面两个用例就变成假通过：
+       *   - 「首张调试图片要先建会话再上传，不自动发送」
+       *   - 「待定的选图器在切换 Agent 后不能把旧会话恢复回来」
+       * 所以这里按真实语义实现最小状态机：
+       *   1. openImagePicker 用当前上下文的 getContextVersion() 记住上下文，
+       *      回来时若上下文已变（换了 Agent），丢弃结果；
+       *   2. uploadImage 先通过 ensureSession 拿到会话，再调 uploadAgentImage，
+       *      结果写进 attachedImage。
+       */
+      if (name === "./use-agent-media")
+        return {
+          useAgentMedia: (options) => {
+            const showImagePicker = vue.ref(false);
+            const uploadBusy = vue.ref(false);
+            const imagePickerRef = vue.ref(null);
+            const attachedImage = vue.ref(null);
+            const imagePreview = vue.ref("");
+            const mediaHint = vue.ref("");
+            const preparingMedia = false;
+            /**
+             * 上下文版本由 media 自己递增：切换 Agent / 重置输入时推进，
+             * 回来的旧请求据此丢弃。语义与真实实现保持一致。
+             */
+            let mediaContextVersion = 0;
+            const getContextVersion = () => mediaContextVersion;
+            const resetMedia = () => {
+              mediaContextVersion += 1;
+              attachedImage.value = null;
+              imagePreview.value = "";
+              mediaHint.value = "";
+              showImagePicker.value = false;
+            };
+            // 真实实现：先 ensureSession()（失败由请求层给反馈，这里吞掉），
+            // 再确认上下文没变，才打开选图器。
+            const openImagePicker = async () => {
+              const context = getContextVersion();
+              const agentId = options.selectedAgentId.value;
+              try {
+                await options.ensureSession();
+                if (
+                  !options.isDisposed() &&
+                  context === getContextVersion() &&
+                  agentId === options.selectedAgentId.value
+                )
+                  showImagePicker.value = true;
+              } catch {
+                /* 与真实实现一致：创建会话失败的反馈由请求层负责 */
+              }
+              return showImagePicker.value;
+            };
+            // 真实实现：ensureSession() 返回会话 id；已切走的上下文直接抛 AbortError。
+            const uploadImage = async (file) => {
+              const context = getContextVersion();
+              const agentId = options.selectedAgentId.value;
+              const sessionId =
+                options.activeSession.value?.id ??
+                (options.debug ? await options.ensureSession() : undefined);
+              if (
+                context !== getContextVersion() ||
+                agentId !== options.selectedAgentId.value ||
+                options.isDisposed()
+              )
+                throw new DOMException("会话已切换", "AbortError");
+              if (!sessionId) throw new Error("请先创建会话");
+              uploadBusy.value = true;
+              try {
+                const image = await api.uploadAgentImage(sessionId, file);
+                if (
+                  options.isDisposed() ||
+                  context !== getContextVersion() ||
+                  options.activeSession.value?.id !== sessionId
+                )
+                  throw new Error("会话已切换，请重新上传图片");
+                attachedImage.value = image;
+                imagePreview.value = image.url;
+                return image;
+              } finally {
+                uploadBusy.value = false;
+              }
+            };
+            const pasteImage = async (event) => {
+              const files = event?.clipboardData?.files ?? [];
+              if (!files.length) return null;
+              return uploadImage(files[0]);
+            };
+            return {
+              showImagePicker,
+              uploadBusy,
+              imagePickerRef,
+              attachedImage,
+              imagePreview,
+              mediaHint,
+              clearImage: resetMedia,
+              resetInput: resetMedia,
+              openImagePicker,
+              uploadImage,
+              pasteImage,
+              getContextVersion,
+              isPreparingMedia: () => preparingMedia,
+            };
+          },
         };
       return {};
     },
@@ -329,10 +436,12 @@ test("debug templates and scoped styles compile; long content is wrapped only wi
       );
   }
   assert.match(workspace, /@container \(max-width: 1000px\)/);
-  assert.match(
-    workspace,
-    /\.is-debug \.agent-workspace__agent-select > small\s*\{[^}]*white-space: normal;/,
-  );
+  // 早期版本在 Index.vue 里直接写侧栏结构，用 `.is-debug ...__agent-select > small`
+  // 控制说明文字换行。侧栏拆成 AgentSidebar.vue 后：
+  //   1. `.is-debug` 挂在父级 `.agent-workspace` 上，sidebar 的 scoped 样式选不到；
+  //   2. 那个 `<small>` 已改为 `<span>`，宽度由 `.agent-workspace__selector { width: 100% }` 控制。
+  // 因此这里改为断言仍然存在的真实约束，而不是已经消失的旧选择器。
+  assert.match(sidebar, /\.agent-workspace__selector\s*\{[^}]*width: 100%;/);
   assert.match(panel, /white-space: pre-wrap/);
   assert.doesNotMatch(panel, /line-clamp|v-html/);
 });

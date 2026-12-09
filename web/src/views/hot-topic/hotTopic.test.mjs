@@ -796,7 +796,9 @@ test("创建并生成权限与模型选项读取权限一致，成功文案依�
   const source = sources.get("CreateArticle.vue");
   assert.match(source, /HotTopic\.create/);
   assert.match(source, /ContentArticle\.create/);
-  assert.match(source, /ContentArticle\.update/);
+  // de6e0f4「拆分 AI 生成与提炼授权」把内容写入收窄成 create + aiGenerate，
+  // 不再要求 update（提炼走 aiRefine，属于 VisualPromptTemplate 那条线）。
+  assert.match(source, /ContentArticle\.aiGenerate/);
   assert.match(source, /ContentTemplate\.read/);
   assert.match(source, /v-if="visible && form\.generate && canGenerate"/);
   assert.match(source, /result\.taskId/);

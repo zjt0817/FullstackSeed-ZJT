@@ -123,6 +123,16 @@ import { RuntimeModule } from './common/runtime/runtime.module';
         SWAGGER_ENABLED: Joi.string()
           .valid('true', 'false')
           .default('true'),
+        /**
+         * 操作日志保留天数。
+         * 0 或负数表示关闭清理（不会删任何数据）；默认 90 天。
+         * 之前这张表没有任何 TTL，长期运行会无限增长并拖慢日志列表查询。
+         */
+        LOG_RETENTION_DAYS: Joi.number()
+          .integer()
+          .min(-1)
+          .max(3650)
+          .default(90),
       }),
     }),
     // TypeORM 数据库模块

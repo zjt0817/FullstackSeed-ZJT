@@ -294,6 +294,9 @@ test('热点模型匹配仅检查普通调用，旧联网值不再阻止保存',
       }),
     },
   );
+  // validateSelectedModel 开门条件之一是表单已就绪；harness 只 mock 了 visible，
+  // 这里显式置位，否则函数会在发请求前直接 return false。
+  h.formReadyForModelValidation.value = true;
   assert.equal(await h.validateSelectedModel(), true);
   assert.equal(h.checked.length, 1);
   assert.equal(h.checked[0].model, 'hy3');

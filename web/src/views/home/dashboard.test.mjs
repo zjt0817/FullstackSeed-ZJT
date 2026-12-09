@@ -139,6 +139,9 @@ test('static previews honor metric, period and visibility parameters', () => {
   );
 });
 test('every selectable quick action has a preview without navigating', () => {
+  // 只列真实存在的快捷入口。原先还包含 'approvals'，但整个仓库里
+  // 没有该键的后端定义、前端路由或预览数据——审批操作在 Agent 工作台内完成
+  // （AgentPendingActionCard），没有独立页面可跳转，所以这个键无法实现预览。
   const keys = [
     'agent',
     'apps',
@@ -146,7 +149,6 @@ test('every selectable quick action has a preview without navigating', () => {
     'knowledge',
     'product',
     'sku',
-    'approvals',
     'articles',
     'contentGeneration',
     'materials',

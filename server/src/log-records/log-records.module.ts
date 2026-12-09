@@ -7,6 +7,7 @@ import { LogRecord } from './entities/log-record.entity';
 import { LogRecordsController } from './log-records.controller';
 import { LogRecordsInterceptor } from './log-records.interceptor';
 import { LogRecordsService } from './log-records.service';
+import { LogRetentionService } from './log-retention.service';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { LogRecordsService } from './log-records.service';
   controllers: [LogRecordsController],
   providers: [
     LogRecordsService,
+    LogRetentionService,
     {
       provide: APP_INTERCEPTOR,
       useClass: LogRecordsInterceptor,

@@ -70,6 +70,7 @@ declare module 'vue' {
     ElTree: typeof import('element-plus/es')['ElTree']
     ElTreeSelect: typeof import('element-plus/es')['ElTreeSelect']
     ElUpload: typeof import('element-plus/es')['ElUpload']
+    ErrorBoundary: typeof import('./src/components/ErrorBoundary.vue')['default']
     Form: typeof import('./src/components/Form.vue')['default']
     Input: typeof import('./src/components/Input.vue')['default']
     InputAmount: typeof import('./src/components/InputAmount.vue')['default']

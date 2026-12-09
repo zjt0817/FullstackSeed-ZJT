@@ -124,7 +124,15 @@ function harness() {
       { addEventListener() {}, removeEventListener() {} },
     ),
   );
-  exports.formRef.value = { validate: async () => true };
+  // Form.vue 通过 defineExpose 暴露 validate / clearValidate / resetFields / resetUploads。
+  // 打开弹窗时 Edit.vue 会调用 formRef.value?.resetUploads()，替身缺这个方法会抛
+  // "resetUploads is not a function"，用例因此假失败。
+  exports.formRef.value = {
+    validate: async () => true,
+    clearValidate: () => {},
+    resetFields: () => {},
+    resetUploads: () => {},
+  };
   return {
     ...exports,
     props,

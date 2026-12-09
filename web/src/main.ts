@@ -38,6 +38,35 @@ void exposeApiBase();
 
 const app = createApp(App);
 
+/**
+ * 全局兜底错误处理。
+ *
+ * ErrorBoundary 只能拦渲染/watch 的同步错误；事件回调、定时器、
+ * 未处理的 Promise 拒绝都会走到这里。没有它的话这些错误只在控制台一闪而过，
+ * 用户侧表现是「点了没反应」，且事后无从查起。
+ *
+ * 生产环境不把堆栈丢给用户，只打日志；开发环境保留完整堆栈方便调试。
+ */
+app.config.errorHandler = (error, instance, info) => {
+  const reference = `${Date.now().toString().slice(-6)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+  const component = instance?.$options?.name ?? '(anonymous)';
+  console.error(`[vue-error ${reference}] ${component} / ${info}`, error);
+  if (import.meta.env.DEV) {
+    // 开发时直接暴露给调试者，不用去翻控制台
+    console.warn(`错误编号 ${reference}（开发模式）`);
+  }
+};
+
+/** 未处理的 Promise 拒绝：最常见的来源是忘了 catch 的接口请求 */
+window.addEventListener('unhandledrejection', (event) => {
+  const reference = `${Date.now().toString().slice(-6)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+  console.error(`[unhandled-rejection ${reference}]`, event.reason);
+});
+
 // 全局注册 Element Plus 图标
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component);

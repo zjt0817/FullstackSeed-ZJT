@@ -6,6 +6,27 @@ import { parse, compileTemplate } from '@vue/compiler-sfc';
 import ts from 'typescript';
 
 const source = await readFile(new URL('./Edit.vue', import.meta.url), 'utf8');
+
+/**
+ * 真实加载 featureModelTest.ts。
+ *
+ * Edit.vue 会 `new FeatureModelTestHistory()` / `new FeatureModelTestQueue(...)`，
+ * 测试替身对未知模块统一返回 {}，会让这两个类变成 undefined。
+ * 该模块没有外部依赖，是可纯函数测试的实现。
+ */
+const featureModelTest = await import(
+  `data:text/javascript;base64,${Buffer.from(
+    ts.transpileModule(
+      await readFile(new URL('../../utils/featureModelTest.ts', import.meta.url), 'utf8'),
+      {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+        },
+      },
+    ).outputText,
+  ).toString('base64')}`
+);
 function harness() {
   const exports = {};
   const scope = vue.effectScope();
@@ -36,6 +57,10 @@ function harness() {
             validateKnowledgeAiProviderModel: () =>
               assert.fail('must not call real model'),
           };
+        // Edit.vue 会 new FeatureModelTestHistory / FeatureModelTestQueue，
+        // 统一的 {} 替身会让它们变成 undefined 而抛 "not a constructor"。
+        // 这两个类是无副作用的纯逻辑模块，直接加载真实实现。
+        if (name === '@/utils/featureModelTest') return featureModelTest;
         return {};
       },
       exports,

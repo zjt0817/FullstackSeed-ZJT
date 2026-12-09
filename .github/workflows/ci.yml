@@ -36,7 +36,7 @@ jobs:
         run: npm test -- --ci
 
   web:
-    name: Web · type-check & build
+    name: Web · test, type-check & build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -50,6 +50,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci --no-audit --no-fund
+      # 39 个 src 下的 .test.mjs 之前从没在 CI 跑过，导致 7 个已经失效的用例长期无人发现。
+      - name: Unit tests
+        run: npm test
       - name: Type check
         run: npm run type-check
       - name: Build
