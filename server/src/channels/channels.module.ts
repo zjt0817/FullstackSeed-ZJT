@@ -36,6 +36,9 @@ import { MiaoshouTemplateAutofillService } from './miaoshou/miaoshou-template-au
 import { TemuSkuNormalizer } from './miaoshou/temu/temu-sku-normalizer';
 import { MiaoshouOriginService } from './miaoshou/temu/miaoshou-origin.service';
 import { MiaoshouPublishService } from './miaoshou/temu/miaoshou-publish.service';
+import { MiaoshouPublishJobService } from './miaoshou/temu/miaoshou-publish-job.service';
+import { MiaoshouPublishJob } from './miaoshou/entities/miaoshou-publish-job.entity';
+import { MiaoshouPublishJobItem } from './miaoshou/entities/miaoshou-publish-job-item.entity';
 import { MiaoshouCategoryService } from './miaoshou/temu/miaoshou-category.service';
 import { MiaoshouItemNormalizer } from './miaoshou/temu/miaoshou-item-normalizer';
 import { MiaoshouSourceNormalizer } from './miaoshou/temu/miaoshou-source-normalizer';
@@ -51,7 +54,7 @@ import { MiaoshouSourceNormalizer } from './miaoshou/temu/miaoshou-source-normal
  * 但都通过各自的 ClientService 统一出口，不要在业务代码里直接 fetch。
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([Shop, Ali1688CollectedProduct, Ali1688CollectionRule, Ali1688CollectionRun, Ali1688BrowserToken, TemuListingDraft, MiaoshouTemuTemplate, MiaoshouProductResult]), AiFeatureConfigsModule, KnowledgeAiProvidersModule, AiMaterialsModule, UploadsModule, StorageConfigModule],
+  imports: [TypeOrmModule.forFeature([Shop, Ali1688CollectedProduct, Ali1688CollectionRule, Ali1688CollectionRun, Ali1688BrowserToken, TemuListingDraft, MiaoshouTemuTemplate, MiaoshouProductResult, MiaoshouPublishJob, MiaoshouPublishJobItem]), AiFeatureConfigsModule, KnowledgeAiProvidersModule, AiMaterialsModule, UploadsModule, StorageConfigModule],
   controllers: [ShopsController, Ali1688Controller, TemuListingDraftsController, MiaoshouController],
   providers: [
     ChannelTokenCryptoService,
@@ -73,6 +76,7 @@ import { MiaoshouSourceNormalizer } from './miaoshou/temu/miaoshou-source-normal
     TemuSkuNormalizer,
     MiaoshouOriginService,
     MiaoshouPublishService,
+    MiaoshouPublishJobService,
     MiaoshouCategoryService,
     MiaoshouItemNormalizer,
     MiaoshouSourceNormalizer,

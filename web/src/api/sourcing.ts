@@ -123,6 +123,68 @@ export const publishMiaoshouFullItems = (
     ...(options.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {}),
   });
 export const listMiaoshouFullPublishRecords = (data: Record<string, unknown>) => request.post<unknown, MiaoshouApiResponse>('/channels/miaoshou/temu-full/publish-records', data);
+
+/**
+ * 批量发布任务（可断点续传）。
+ *
+ * 与 `publishMiaoshouFullItems` 的区别：那个一次提交整批、失败就整批重来，
+ * 会重复搬已经成功的商品。这里先建任务再逐件执行，失败可只重试失败行。
+ */
+export interface MiaoshouPublishJob {
+  id: number;
+  shopIds: number[];
+  totalItems: number;
+  succeededItems: number;
+  failedItems: number;
+  unknownItems: number;
+  status: 'running' | 'succeeded' | 'partial' | 'failed';
+  createdBy: string;
+  createdAt: string;
+}
+export interface MiaoshouPublishJobItem {
+  detailId: number;
+  title: string;
+  status: 'pending' | 'success' | 'fail' | 'unknown';
+  reason: string | null;
+  platformItemId: string | null;
+  itemEditUrl: string | null;
+  attempts: number;
+  retryable: boolean;
+}
+export const createMiaoshouPublishJob = (data: { shopIds: number[]; detailIds: number[] }) =>
+  request.post<unknown, MiaoshouApiResponse<MiaoshouPublishJob>>('/channels/miaoshou/temu-full/publish-jobs', data);
+export const runMiaoshouPublishJob = (
+  id: number,
+  data: { onlyRetryable?: boolean; waitMs?: number } = {},
+) =>
+  request.post<
+    unknown,
+    MiaoshouApiResponse<{
+      job: MiaoshouPublishJob;
+      attempted: number[];
+      skipped: number[];
+    }>
+  >(`/channels/miaoshou/temu-full/publish-jobs/${id}/run`, data, { timeout: 600000 });
+/** 只重试失败与未确定的行；成功的不再重复发布 */
+export const retryMiaoshouPublishJob = (id: number, data: { waitMs?: number } = {}) =>
+  request.post<
+    unknown,
+    MiaoshouApiResponse<{
+      job: MiaoshouPublishJob;
+      attempted: number[];
+      skipped: number[];
+    }>
+  >(`/channels/miaoshou/temu-full/publish-jobs/${id}/retry`, data, { timeout: 600000 });
+export const getMiaoshouPublishJob = (id: number) =>
+  request.get<
+    unknown,
+    MiaoshouApiResponse<{ job: MiaoshouPublishJob; items: MiaoshouPublishJobItem[] }>
+  >(`/channels/miaoshou/temu-full/publish-jobs/${id}`);
+export const listMiaoshouPublishJobs = (limit = 20) =>
+  request.get<unknown, MiaoshouApiResponse<MiaoshouPublishJob[]>>(
+    '/channels/miaoshou/temu-full/publish-jobs',
+    { params: { limit } },
+  );
 /** Temu 全托 AI 模板，存在服务端，换机或多人共用同一套。 */
 export const listMiaoshouTemplates = () => request.get<unknown, { list: Array<Record<string, unknown>>; activeId: string }>('/channels/miaoshou/temu-full/templates', { params: { _t: Date.now() }, headers: { 'Cache-Control': 'no-cache' } });
 export const saveMiaoshouTemplates = (data: { templates: Array<Record<string, unknown>>; activeId?: string }) => request.put<unknown, { list: Array<Record<string, unknown>>; activeId: string }>('/channels/miaoshou/temu-full/templates', data);

@@ -5,11 +5,12 @@ import { ProductCatalogService } from './product-catalog.service';
 import { Product } from './entities/product.entity';
 import { ProductSku } from './entities/product-sku.entity';
 import { ProductExcelService } from './product-excel.service';
+import { ProductExportService } from './product-export.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Product, ProductSku])],
   controllers: [ProductCatalogController],
-  providers: [ProductCatalogService, ProductExcelService],
+  providers: [ProductCatalogService, ProductExcelService, ProductExportService],
   exports: [ProductCatalogService],
 })
 export class ProductCatalogModule {}

@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { ProductExcelService } from './product-excel.service';
+import { ProductExportService } from './product-export.service';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import {
@@ -36,6 +37,7 @@ export class ProductCatalogController {
   constructor(
     private readonly productCatalogService: ProductCatalogService,
     private readonly productExcelService: ProductExcelService,
+    private readonly productExportService: ProductExportService,
   ) {}
 
   @Get('products/template')
@@ -45,6 +47,44 @@ export class ProductCatalogController {
     const buffer = await this.productExcelService.createTemplate();
     response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent('产品导入模板.xlsx')}`);
+    response.send(buffer);
+  }
+
+  /**
+   * 导出产品与 SKU。
+   *
+   * 过滤条件与列表页一致（关键字 / 启用状态），导出的是「当前筛选结果」。
+   * 用 GET + query 而不是 POST：同事可以直接把浏览器地址栏的链接发给别人复用。
+   */
+  @Get('products/export')
+  @RequirePermissions('Product.read')
+  @ApiOperation({ summary: '导出产品与 SKU 为 Excel' })
+  async exportProducts(
+    @Res() response: Response,
+    @Query('keyword') keyword?: string,
+    @Query('isEnabled') isEnabled?: string,
+  ) {
+    const parsedEnabled =
+      isEnabled === 'true' ? true : isEnabled === 'false' ? false : undefined;
+    const { buffer, rowCount } = await this.productExportService.exportProducts({
+      keyword,
+      isEnabled: parsedEnabled,
+    });
+    const stamp = new Date()
+      .toISOString()
+      .slice(0, 19)
+      .replace(/[:T]/g, '-');
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    // 文件名带行数与时间，同事拿到多份文件时能区分
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(
+        `产品导出-${rowCount}行-${stamp}.xlsx`,
+      )}`,
+    );
     response.send(buffer);
   }
 

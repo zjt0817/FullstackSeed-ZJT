@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Query, UseInterceptors } from '@nestjs/common';
 import { BadRequestException } from '@nestjs/common';
 
 /** 删除类接口的 ID 列表校验：1..200 个正整数，超出与妙手开放接口限制一致 */
@@ -26,6 +26,7 @@ import { MiaoshouTemplateMatchService, type TemplateMatchInput } from './miaosho
 import { MiaoshouTemplateAutofillService } from './miaoshou-template-autofill.service';
 import { MiaoshouProductResultService } from './miaoshou-product-result.service';
 import { MiaoshouSizeLabelService } from './miaoshou-size-label.service';
+import { MiaoshouPublishJobService } from './temu/miaoshou-publish-job.service';
 
 @ApiTags('MiaoshouTemuFull')
 @ApiBearerAuth()
@@ -39,6 +40,7 @@ export class MiaoshouController {
     private readonly templateAutofill: MiaoshouTemplateAutofillService,
     private readonly productResults: MiaoshouProductResultService,
     private readonly sizeLabel: MiaoshouSizeLabelService,
+    private readonly publishJobs: MiaoshouPublishJobService,
   ) {}
 
   @Get('connection')
@@ -111,6 +113,57 @@ export class MiaoshouController {
   publishWait(@Body() body: PublishDto) { return this.service.publishAndWait({ ...body }); }
   @Post('publish-records') @RequirePermissions('Sourcing.read')
   publishRecords(@Body() body: Record<string, unknown>) { return this.service.publishRecords(body); }
+
+  /**
+   * 批量发布任务（可续传）。
+   *
+   * 与 `publish-wait` 的区别：后者一次提交整批、失败就整批重来，
+   * 会重复搬已经成功的商品；这里先落库再逐件提交，失败可只重试失败行。
+   */
+  @Post('publish-jobs') @RequirePermissions('Sourcing.update')
+  @ApiOperation({ summary: '创建批量发布任务（逐件记录结果，可断点续传）' })
+  createPublishJob(@Body() body: PublishDto, @CurrentUser() user: any) {
+    const shopIds = requirePositiveIntIds(body?.shopIds);
+    const detailIds = requirePositiveIntIds(body?.detailIds);
+    return this.publishJobs.createJob({
+      shopIds,
+      detailIds,
+      createdBy: String(user?.username ?? ''),
+    });
+  }
+
+  @Post('publish-jobs/:id/run') @RequirePermissions('Sourcing.update')
+  @ApiOperation({ summary: '执行发布任务；onlyRetryable=true 时只重试失败与未确定的行' })
+  runPublishJob(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { onlyRetryable?: boolean; waitMs?: number },
+  ) {
+    return this.publishJobs.runJob(id, {
+      onlyRetryable: body?.onlyRetryable === true,
+      waitMs: body?.waitMs,
+    });
+  }
+
+  @Post('publish-jobs/:id/retry') @RequirePermissions('Sourcing.update')
+  @ApiOperation({ summary: '只重试失败与未确定的行（成功的不再重复发布）' })
+  retryPublishJob(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { waitMs?: number },
+  ) {
+    return this.publishJobs.retryJob(id, body?.waitMs);
+  }
+
+  @Get('publish-jobs/:id') @RequirePermissions('Sourcing.read')
+  @ApiOperation({ summary: '发布任务详情（逐商品状态与失败原因）' })
+  describePublishJob(@Param('id', ParseIntPipe) id: number) {
+    return this.publishJobs.describeJob(id);
+  }
+
+  @Get('publish-jobs') @RequirePermissions('Sourcing.read')
+  @ApiOperation({ summary: '最近的发布任务列表' })
+  listPublishJobs(@Query('limit') limit?: string) {
+    return this.publishJobs.listJobs(Number(limit) || 20);
+  }
   @Post('images/upload-link') @RequirePermissions('Sourcing.create')
   uploadImage(@Body() body: Record<string, unknown>) { return this.service.uploadImage(body); }
 

@@ -83,47 +83,68 @@ export class MiaoshouPublishService {
     };
   }
 
-  /** 按 detailId 读发布记录；同一商品可能有多条历史，取最新一条。 */
+  /**
+   * 按 detailId 读发布记录；同一商品可能有多条历史，取最新一条。
+   *
+   * 分页读：妙手按页返回（每页最多 20 条），而一次发布可能涉及几十个商品。
+   * 只读第一页会让超出的商品查不到结果，被误判成「未回写」，用户以为没发出去、
+   * 于是重复发布——这是最坏的一种错，所以这里翻页直到覆盖全部 detailIds，
+   * 或者连续两页都没有新命中为止。
+   */
   private async readPublishRecords(
     detailIds: number[],
   ): Promise<Array<Record<string, unknown>>> {
+    const wanted = new Set(detailIds.map(String));
+    const seen = new Set<string>();
+    const list: Array<Record<string, unknown>> = [];
+    // 页数上限：防上游异常时无限翻页（50 页 × 20 条 = 1000 条历史，足够覆盖）
+    const maxPages = Math.min(50, Math.ceil(detailIds.length / 20) + 2);
     try {
-      const raw = await this.client.post<Record<string, unknown>>(
-        MIAOSHOU_FULL.publishRecords,
-        { pageNo: 1, pageSize: 20 },
-      );
-      const payload = (
-        (raw?.data as Record<string, unknown>)?.data ??
-        raw?.data ??
-        raw
-      ) as Record<string, unknown>;
-      const rows = (payload?.moveCollectDetailList ?? []) as Array<
-        Record<string, unknown>
-      >;
-      const wanted = new Set(detailIds.map(String));
-      const seen = new Set<string>();
-      const list: Array<Record<string, unknown>> = [];
-      for (const row of rows) {
-        const detailId = String(row.collectBoxDetailId ?? '');
-        if (!wanted.has(detailId) || seen.has(detailId)) continue;
-        seen.add(detailId);
-        list.push({
-          detailId: Number(detailId),
-          taskId: row.moveCollectTaskDetailId ?? null,
-          shopId: Number(row.shopId) || null,
-          shopName: row.shopName ?? '',
-          title: row.title ?? '',
-          status: String(row.status ?? 'unknown'),
-          reason: row.reason ?? null,
-          platformItemId: row.platformItemId ?? null,
-          itemEditUrl: row.itemEditUrl ?? null,
-          cid: row.cid ?? null,
-          createdAt: row.gmtCreate ?? null,
-        });
+      for (let pageNo = 1; pageNo <= maxPages; pageNo += 1) {
+        const raw = await this.client.post<Record<string, unknown>>(
+          MIAOSHOU_FULL.publishRecords,
+          { pageNo, pageSize: 20 },
+        );
+        const payload = (
+          (raw?.data as Record<string, unknown>)?.data ??
+          raw?.data ??
+          raw
+        ) as Record<string, unknown>;
+        const rows = (payload?.moveCollectDetailList ?? []) as Array<
+          Record<string, unknown>
+        >;
+        if (!rows.length) break;
+
+        let newHits = 0;
+        for (const row of rows) {
+          const detailId = String(row.collectBoxDetailId ?? '');
+          if (!wanted.has(detailId) || seen.has(detailId)) continue;
+          seen.add(detailId);
+          newHits += 1;
+          list.push({
+            detailId: Number(detailId),
+            taskId: row.moveCollectTaskDetailId ?? null,
+            shopId: Number(row.shopId) || null,
+            shopName: row.shopName ?? '',
+            title: row.title ?? '',
+            status: String(row.status ?? 'unknown'),
+            reason: row.reason ?? null,
+            platformItemId: row.platformItemId ?? null,
+            itemEditUrl: row.itemEditUrl ?? null,
+            cid: row.cid ?? null,
+            createdAt: row.gmtCreate ?? null,
+          });
+        }
+        // 全部目标都拿到结果就不必再翻
+        if (list.length >= wanted.size) break;
+        // 整页没带来新命中：说明后面已经翻出目标区间，再翻也翻不到
+        if (newHits === 0 && pageNo > 1) break;
+        // 返回不足一页说明已到末尾
+        if (rows.length < 20) break;
       }
       return list;
     } catch {
-      return [];
+      return list;
     }
   }
 
