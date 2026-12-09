@@ -102,6 +102,27 @@ import { RuntimeModule } from './common/runtime/runtime.module';
           then: Joi.string().min(8).required(),
           otherwise: Joi.string().default('root123'),
         }),
+        /**
+         * 公网入口收窄：命中这些 Host 的请求只放行下面白名单里的路径。
+         * 逗号分隔，支持 `*.trycloudflare.com` 这类通配。留空 = 不启用（旧行为）。
+         */
+        PUBLIC_ENTRY_HOSTS: Joi.string()
+          .allow('')
+          .default('*.trycloudflare.com'),
+        /**
+         * 公网入口放行的路径前缀，逗号分隔。
+         * 默认只放妙手抓图、插件自动发现地址、采集回传这三类 ——
+         * 管理后台 API 与 Swagger 一律不对公网开放。
+         */
+        PUBLIC_ENTRY_ALLOWED_PREFIXES: Joi.string()
+          .allow('')
+          .default(
+            '/uploads,/api/public-config,/api/channels/1688/collections/browser-import,/api/channels/1688/collector/ping',
+          ),
+        /** 非 production 时是否也开放 Swagger；生产默认关闭 */
+        SWAGGER_ENABLED: Joi.string()
+          .valid('true', 'false')
+          .default('true'),
       }),
     }),
     // TypeORM 数据库模块

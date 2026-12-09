@@ -1,5 +1,6 @@
-import { Controller, Post, Get, Body } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Controller, Post, Get, Body, Req } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from '../common/decorators/public.decorator';
@@ -11,11 +12,26 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  /**
+   * 取客户端来源 IP。
+   *
+   * 只在 `main.ts` 里开启了 trust proxy 时，`req.ip` 才会是反向代理透传的真实来源；
+   * 否则它就是直连地址。限流只依赖这个值，不把它当作权限判断依据。
+   */
+  private clientIp(req: Request): string | null {
+    return req.ip ?? req.socket?.remoteAddress ?? null;
+  }
+
   @Public()
   @Post('login')
   @ApiOperation({ summary: '用户登录' })
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  @ApiHeader({
+    name: 'X-Forwarded-For',
+    required: false,
+    description: '由反向代理写入，用于登录限流；直连时无需提供',
+  })
+  login(@Body() loginDto: LoginDto, @Req() req: Request) {
+    return this.authService.login(loginDto, this.clientIp(req));
   }
 
   @ApiBearerAuth()

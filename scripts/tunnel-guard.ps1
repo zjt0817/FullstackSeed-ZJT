@@ -82,7 +82,8 @@ try {
     exit 0
   }
 
-  $code = Get-HttpCode ($url + '/docs')
+  # 公网入口已收窄，/docs 不再对公网开放（返回 404）：改用本就公开的探测点
+  $code = Get-HttpCode ($url + '/api/public-config')
   $process = Get-Process cloudflared -ErrorAction SilentlyContinue
 
   if ($code -eq '200' -and $process) {
@@ -118,7 +119,7 @@ try {
   # ---- 复核 ----
   $verified = '000'
   for ($i = 0; $i -lt 6; $i++) {
-    $verified = Get-HttpCode ($newUrl + '/docs')
+    $verified = Get-HttpCode ($newUrl + '/api/public-config')
     if ($verified -eq '200') { break }
     Start-Sleep -Seconds 5
   }
