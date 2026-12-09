@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus';
 import type { SkuRow, TemuTemplate } from '../types';
+import { breakdownCost } from '../pricing';
 
 const props = defineProps<{
   skuRows: Array<{ key: string; sku: SkuRow }>;
@@ -12,6 +13,8 @@ const props = defineProps<{
   estimatedMeasures?: string[];
   /** 有生成图才允许「用生成图同步」SKU 图 */
   hasGeneratedImages?: boolean;
+  /** skuKey → 采集价（人民币）；用来算毛利，缺失时不显示而不是当 0 算 */
+  collectPrices?: Record<string, number>;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +35,39 @@ function nameOf(key: string) {
 function onPriceChange(row: { key: string; sku: SkuRow }, value: unknown) {
   row.sku.price = Number(value ?? 0).toFixed(2);
   emit('manual-price', row.key);
+}
+
+/**
+ * 单行的成本与毛利。
+ *
+ * 采集价可能缺失（从写入记录重写时没有货源详情），此时返回 null 让界面显示「—」
+ * 而不是按 0 算出一个看起来很美的假毛利。
+ */
+function costOf(row: { key: string; sku: SkuRow }) {
+  if (!props.template) return null;
+  const collect = props.collectPrices?.[row.key];
+  if (!Number.isFinite(collect) || (collect as number) <= 0) return null;
+  return breakdownCost(collect, props.template.pricing);
+}
+
+/** 毛利格式化：亏损时明确带负号，不四舍五入成 0 */
+function profitText(row: { key: string; sku: SkuRow }) {
+  const cost = costOf(row);
+  if (!cost) return '';
+  return `¥${cost.estimatedProfit.toFixed(2)} / ${(cost.profitMargin * 100).toFixed(1)}%`;
+}
+
+/** 悬停明细：把成本拆开，方便判断是头程贵了还是利润定低了 */
+function profitDetail(row: { key: string; sku: SkuRow }) {
+  const cost = costOf(row);
+  if (!cost) return '缺少采集价，无法核算毛利';
+  return [
+    `采集价 ¥${cost.collectPrice}`,
+    `头程 ¥${cost.headFee}`,
+    `汇率项 ¥${cost.exchangeRateCost}`,
+    `售价 ¥${cost.salePrice}`,
+    `到手 ¥${(cost.salePrice * (Number(props.template?.pricing.coefficient) > 0 ? Number(props.template?.pricing.coefficient) : 0.6)).toFixed(2)}`,
+  ].join(' · ');
 }
 
 /** Temu 全托至少要有 1 个 SKU，删到空会让后续校验无法通过，直接拦住 */
@@ -138,6 +174,20 @@ function onRemove(row: { key: string; sku: SkuRow }) {
             />
           </template>
         </el-table-column>
+        <el-table-column label="毛利" width="160">
+          <template #default="{ row }">
+            <!-- 采集价缺失时显示「—」：按 0 算会给出一个虚假的正毛利 -->
+            <span
+              v-if="costOf(row)"
+              class="profit"
+              :class="{ 'is-loss': (costOf(row)?.estimatedProfit ?? 0) < 0 }"
+              :title="profitDetail(row)"
+            >
+              {{ profitText(row) }}
+            </span>
+            <span v-else class="hint">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="80">
           <template #default="{ row }">
             <el-button text type="danger" size="small" @click="onRemove(row)">删除</el-button>
@@ -168,5 +218,7 @@ function onRemove(row: { key: string; sku: SkuRow }) {
 .card-foot{display:flex;align-items:center;gap:8px;margin-top:10px}
 .sku-name{display:flex;align-items:center;gap:8px;min-width:0}
 .sku-img{width:32px;height:32px;border-radius:4px;flex:none}
+.profit{font-size:12px;font-variant-numeric:tabular-nums;color:var(--el-color-success)}
+.profit.is-loss{color:var(--el-color-danger);font-weight:600}
 .hint{font-size:12px;color:var(--el-text-color-secondary)}
 </style>

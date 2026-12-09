@@ -42,3 +42,59 @@ export function priceFormulaText(rule: PricingRule): string {
   const coefficient = Number(rule.coefficient) > 0 ? rule.coefficient : 0.6;
   return `(采集价 ${rule.profit} 利润 ${rule.headFee} 头程 ${rule.exchangeRate} 汇率) ÷ ${coefficient}`;
 }
+
+/**
+ * 允许负数的小数截断。
+ *
+ * 价格本身不该为负（用 `round` 夹到 0），但**毛利可以是负的**：
+ * 系数过低或成本过高时就是亏钱。把 -70 截成 0 会把亏损显示成「不赚不亏」，
+ * 这是比报错更危险的错误——它不报警，只让人以为没事。
+ */
+function roundSigned(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * 成本与毛利拆解。
+ *
+ * 只给一个「毛利」数字无法回答「是头程贵了还是利润定低了」，
+ * 所以把各项拆开，界面可以按需展示。
+ *
+ * `coefficient` 表示到手比例，平台抽成是 (1 − coefficient)：
+ * 毛 = 售价 × 系数 − (采集价 + 头程 + 汇率项)。
+ */
+export interface CostBreakdown {
+  collectPrice: number;
+  headFee: number;
+  exchangeRateCost: number;
+  expectedProfit: number;
+  salePrice: number;
+  estimatedProfit: number;
+  profitMargin: number;
+}
+
+export function breakdownCost(
+  collectPrice: number | string | null | undefined,
+  rule: PricingRule,
+): CostBreakdown {
+  const base = Number(collectPrice) || 0;
+  const salePrice = computePrice(base, rule);
+  const headFee = Number(rule.headFee) || 0;
+  const exchangeRateCost = Number(rule.exchangeRate) || 0;
+  const expectedProfit = Number(rule.profit) || 0;
+  const coefficient = Number(rule.coefficient) > 0 ? Number(rule.coefficient) : 0.6;
+
+  const estimatedProfit = roundSigned(
+    salePrice * coefficient - (base + headFee + exchangeRateCost),
+  );
+  return {
+    collectPrice: round(base),
+    headFee: round(headFee),
+    exchangeRateCost: round(exchangeRateCost),
+    expectedProfit: round(expectedProfit),
+    salePrice,
+    estimatedProfit,
+    profitMargin: salePrice > 0 ? roundSigned(estimatedProfit / salePrice) : 0,
+  };
+}

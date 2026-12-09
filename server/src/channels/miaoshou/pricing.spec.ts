@@ -157,6 +157,22 @@ describe('computePrice 与前端实现一致', () => {
     const frontend = await loadFrontendPricing();
     expect(frontend.DEFAULT_PRICING).toEqual(DEFAULT_PRICING);
   });
+
+  it('breakdownCost 与前端一致（毛利算错了不会报错，只会让人少赚钱）', async () => {
+    const frontend = await loadFrontendPricing();
+    const frontendBreakdown = frontend.breakdownCost as (
+      price: number,
+      rule: PricingRule,
+    ) => Record<string, number>;
+    for (const vector of VECTORS) {
+      const local = breakdownCost(vector.collect, vector.rule);
+      const remote = frontendBreakdown(vector.collect, vector.rule);
+      expect({ label: vector.label, ...local }).toEqual({
+        label: vector.label,
+        ...remote,
+      });
+    }
+  });
 });
 
 describe('computePrice 边界', () => {

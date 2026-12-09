@@ -572,6 +572,37 @@ const totalPrice = computed(() => {
   return Math.round(prices.reduce((sum, value) => sum + value, 0) / prices.length * 100) / 100;
 });
 
+/**
+ * 每个 SKU 的采集价（人民币），用于界面核算毛利。
+ *
+ * 取值顺序与「按模板重算价格」保持一致：先看 SKU 级 skuMap[key].price，
+ * 再回退到商品级 price（1688 是 { consignPrice, promotionPrice, price } 结构，按代发价优先）。
+ * 两处口径必须一样，否则会出现「价格按 A 算、毛利按 B 算」的矛盾。
+ */
+const collectPricesForSkus = computed<Record<string, number>>(() => {
+  const detailRow = detail.value as Record<string, any> | null;
+  const perSku = (detailRow?.skuMap ?? {}) as Record<string, any>;
+  const rawPrice = detailRow?.price as unknown;
+  const fallback =
+    typeof rawPrice === 'number'
+      ? rawPrice
+      : rawPrice && typeof rawPrice === 'object'
+        ? Number(
+            (rawPrice as Record<string, unknown>).consignPrice ??
+              (rawPrice as Record<string, unknown>).promotionPrice ??
+              (rawPrice as Record<string, unknown>).price ??
+              0,
+          ) || 0
+        : 0;
+  const result: Record<string, number> = {};
+  for (const { key } of skuRows.value) {
+    const own = Number(perSku[key]?.price);
+    const value = Number.isFinite(own) && own > 0 ? own : fallback;
+    if (Number.isFinite(value) && value > 0) result[key] = value;
+  }
+  return result;
+});
+
 
 /** 列表里删除了商品：如果右侧正编辑的对象被删，清空编辑区避免继续对着幽灵数据操作 */
 function onItemsDeleted(deletedIds: number[]) {
@@ -1535,6 +1566,7 @@ defineExpose({
             :spec-names="specNames"
             :estimated-measures="estimatedSkuMeasures"
             :has-generated-images="generatedImages.length > 0"
+            :collect-prices="collectPricesForSkus"
             @add="addSku"
             @remove="removeSku"
             @copy-measures="copySkuMeasures"
