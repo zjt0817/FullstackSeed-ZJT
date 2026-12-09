@@ -25,3 +25,6 @@ server/scripts/backups/
 
 # 本地构建产物
 deploy/dist/
+
+# SSH 测试产生的临时 known_hosts（名字里带冒号，会被转义成奇怪的文件名）
+*known_hosts*
