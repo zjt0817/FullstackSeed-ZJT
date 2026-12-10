@@ -41,6 +41,18 @@ const selectedRequired = computed(() => {
   return list.filter((rule) => rule.required && active.value?.selectedPids.includes(rule.pid)).length;
 });
 const samplePrice = computed(() => (active.value ? computePrice(118.02, active.value.pricing) : 0));
+/**
+ * 公式说明跟随当前算法：老版本只显示 fixedProfit 的文案，
+ * 新建模板改成 markup 后，旧文案会误导用户以为改「利润/系数」有效。
+ */
+const formulaHint = computed(() => {
+  const rule = active.value?.pricing;
+  if (!rule || rule.mode !== 'formula') return '当前不使用公式价';
+  if ((rule.formulaMode || 'fixedProfit') === 'markup') {
+    return `最终价 =（采集价 + 头程 + 汇率）× (1 + 加成率 ${rule.markup ?? 0.6})`;
+  }
+  return `最终价 =（采集价 + 利润 + 头程 + 汇率）÷ 系数 ${rule.coefficient}`;
+});
 
 const groups = computed(() => {
   const base = ['通用模板', '饰品配件', '玩具礼品', '服饰箱包', '自定义模板'];
@@ -472,15 +484,37 @@ watch(originCountries, () => { alignOrigin(); });
               <label>最高价<el-input-number v-model="active.pricing.maxPrice" :min="0" :precision="2" size="small" @change="touch" /></label>
             </template>
             <template v-else-if="active.pricing.mode === 'formula'">
-              <label>利润<el-input-number v-model="active.pricing.profit" :min="0" :precision="2" size="small" @change="touch" /></label>
+              <!-- 算法切换：老模板默认是 fixedProfit，新建模板默认 markup。
+                   必须能显式切换，否则 markup 模板里改「利润/系数」完全不起作用 -->
+              <label>算法
+                <el-select
+                  :model-value="active.pricing.formulaMode || 'fixedProfit'"
+                  size="small"
+                  style="width:130px"
+                  @update:model-value="(v: 'fixedProfit' | 'markup') => { active.pricing.formulaMode = v; touch(); }"
+                >
+                  <el-option label="成本加成" value="markup" />
+                  <el-option label="固定利润(旧)" value="fixedProfit" />
+                </el-select>
+              </label>
               <label>头程<el-input-number v-model="active.pricing.headFee" :min="0" :precision="2" size="small" @change="touch" /></label>
               <label>汇率<el-input-number v-model="active.pricing.exchangeRate" :min="0" :precision="2" size="small" @change="touch" /></label>
-              <label>系数<el-input-number v-model="active.pricing.coefficient" :min="0.01" :precision="2" size="small" @change="touch" /></label>
+              <template v-if="(active.pricing.formulaMode || 'fixedProfit') === 'markup'">
+                <label>加成率
+                  <el-input-number v-model="active.pricing.markup" :min="0" :precision="2" size="small" @change="touch" />
+                </label>
+                <span class="hint">售价 = 成本 × (1 + 加成率)，毛利随成本增长</span>
+              </template>
+              <template v-else>
+                <label>利润<el-input-number v-model="active.pricing.profit" :min="0" :precision="2" size="small" @change="touch" /></label>
+                <label>系数<el-input-number v-model="active.pricing.coefficient" :min="0.01" :precision="2" size="small" @change="touch" /></label>
+                <span class="hint">旧算法毛利恒等于利润，与采集价无关</span>
+              </template>
             </template>
             <div v-else class="hint">不设置价格：写入时沿用采集价，人工在妙手后台调整。</div>
           </div>
           <div class="formula">
-            最终价 =（采集价 + 利润 + 头程 + 汇率）÷ 系数 · 采集价 118.02 元 → <b>{{ samplePrice }}</b> 元
+            {{ formulaHint }} · 采集价 118.02 元 → <b>{{ samplePrice }}</b> 元
           </div>
         </div>
 
