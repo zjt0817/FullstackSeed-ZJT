@@ -37,6 +37,10 @@ export interface PricingRule {
   exchangeRate: number;
   /** 公式价：系数 */
   coefficient: number;
+  /** 公式价算法；缺省按 fixedProfit（兼容旧模板） */
+  formulaMode?: 'fixedProfit' | 'markup';
+  /** 成本加成率（0.6 表示成本 ×1.6）—— 仅 markup 使用 */
+  markup?: number;
 }
 
 /** 模板级默认包装尺寸重量：货源资料没有尺寸重量时兜底，全 0 表示不兜底。 */

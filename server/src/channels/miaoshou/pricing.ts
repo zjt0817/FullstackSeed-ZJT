@@ -12,12 +12,26 @@
 
 export type PricingMode = 'none' | 'fixed' | 'range' | 'formula';
 
+/**
+ * 公式价的算法。
+ *
+ * - `fixedProfit`：原算法，售价 = (采集价 + 利润 + 头程 + 汇率项) ÷ 系数。
+ *   **毛利恒等于设定利润，与采集价无关** —— 系数把利润放大后又被乘回，
+ *   数学上恰好抵消。¥260 的货也只赚 ¥2，一次退货就吃掉全部利润。
+ * - `markup`：成本加成，售价 = (采集价 + 头程 + 汇率项) × (1 + markup)。
+ *   毛利随成本增长，低价与高价按同一比例加价。
+ *
+ * 旧模板没有 `formulaMode` 字段，读出来是 undefined，按 `fixedProfit` 处理，
+ * 保证已有 18 个模板的价格一分不变。
+ */
+export type FormulaMode = 'fixedProfit' | 'markup';
+
 export interface PricingRule {
   mode: PricingMode;
   fixedPrice: number;
   minPrice: number;
   maxPrice: number;
-  /** 公式价：利润（元） */
+  /** 公式价：利润（元）—— 仅 fixedProfit 使用 */
   profit: number;
   /** 公式价：头程（元） */
   headFee: number;
@@ -25,6 +39,10 @@ export interface PricingRule {
   exchangeRate: number;
   /** 公式价：到手系数 */
   coefficient: number;
+  /** 公式价算法；缺省按 fixedProfit（兼容旧模板） */
+  formulaMode?: FormulaMode;
+  /** 成本加成率（0.6 表示成本 ×1.6）—— 仅 markup 使用 */
+  markup?: number;
 }
 
 /** 与「库座上架」一致：默认利润 2、头程 1.2、汇率项 3.5、系数 0.6 */
@@ -37,7 +55,24 @@ export const DEFAULT_PRICING: PricingRule = {
   headFee: 1.2,
   exchangeRate: 3.5,
   coefficient: 0.6,
+  // 新建模板默认用成本加成；旧模板无此字段时按 fixedProfit，价格不变
+  formulaMode: 'markup',
+  markup: 0.6,
 };
+
+/** 归一化算法类型：旧模板没有该字段时按 fixedProfit */
+export function resolveFormulaMode(rule: PricingRule): FormulaMode {
+  return rule.formulaMode === 'markup' ? 'markup' : 'fixedProfit';
+}
+
+/** 成本基数：采集价 + 头程 + 汇率项（两种算法共用） */
+function costBase(collectPrice: number, rule: PricingRule): number {
+  return (
+    collectPrice +
+    (Number(rule.headFee) || 0) +
+    (Number(rule.exchangeRate) || 0)
+  );
+}
 
 function round(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -57,9 +92,14 @@ function roundSigned(value: number): number {
 }
 
 /**
- * 最终价 = (采集价 + 利润 + 头程 + 汇率项) / 系数。
+ * 最终价。
  *
- * 系数非法（<=0）时回落到 0.6，避免除零把价格打成 Infinity。
+ * `fixedProfit`：总价 = (采集价 + 利润 + 头程 + 汇率项) ÷ 系数。
+ *   系数非法（<=0）时回落到 0.6，避免除零把价格打成 Infinity。
+ *
+ * `markup`：总价 = (采集价 + 头程 + 汇率项) × (1 + markup)。
+ *   不涉及除系数 —— 加成率本身就是「售价相对成本的比例」。
+ *   markup 为负时按 0 处理，避免把价格定到成本以下。
  */
 export function computePrice(
   collectPrice: number | string | null | undefined,
@@ -75,12 +115,15 @@ export function computePrice(
         Number(rule.maxPrice) || base,
       ),
     );
+
+  if (resolveFormulaMode(rule) === 'markup') {
+    const rate = Number(rule.markup);
+    const markup = Number.isFinite(rate) && rate >= 0 ? rate : 0.6;
+    return round(costBase(base, rule) * (1 + markup));
+  }
+
   const coefficient = Number(rule.coefficient) > 0 ? Number(rule.coefficient) : 0.6;
-  const total =
-    base +
-    (Number(rule.profit) || 0) +
-    (Number(rule.headFee) || 0) +
-    (Number(rule.exchangeRate) || 0);
+  const total = base + (Number(rule.profit) || 0) + (Number(rule.headFee) || 0) + (Number(rule.exchangeRate) || 0);
   return round(total / coefficient);
 }
 
@@ -117,6 +160,17 @@ export interface CostBreakdown {
  * `coefficient` 表示「到手比例」：平台抽成 (1 − coefficient)。
  * 所以真实到手 = 售价 × 系数，减去三项成本就是毛利。
  */
+/**
+ * 毛利核算。**到手口径随算法变化**，这一点最容易算错：
+ *
+ * - `fixedProfit`：系数就是到手比例，到手 = 售价 × 系数。
+ *   正因为到手被打了折、而定价分母又含系数，毛利恰好恒等于设定利润。
+ *
+ * - `markup`：加成率已经包含了「要留多少」，到手就是售价本身。
+ *   再乘系数会把毛利算少一大截（20% 的加成会被算成亏）。
+ *
+ * 所以这里按公式模式分别计算，不能套用同一个式子。
+ */
 export function breakdownCost(
   collectPrice: number | string | null | undefined,
   rule: PricingRule,
@@ -129,8 +183,11 @@ export function breakdownCost(
   const coefficient =
     Number(rule.coefficient) > 0 ? Number(rule.coefficient) : 0.6;
 
-  const netIncome = salePrice * coefficient;
-  const totalCost = base + headFee + exchangeRateCost;
+  const mode = resolveFormulaMode(rule);
+  // fixedProfit：平台抽成吃掉 (1 - 系数)；markup：加成率已含留存，到手即售价
+  const netIncome =
+    mode === 'markup' ? salePrice : salePrice * coefficient;
+  const totalCost = costBase(base, rule);
   const estimatedProfit = roundSigned(netIncome - totalCost);
   const profitMargin = salePrice > 0 ? roundSigned(estimatedProfit / salePrice) : 0;
 
@@ -143,4 +200,23 @@ export function breakdownCost(
     estimatedProfit,
     profitMargin,
   };
+}
+
+/**
+ * 从「库里的定价 JSON」还原算法类型。
+ *
+ * 为什么单独抽一个：读模板时不能用 DEFAULT_PRICING 补全缺失字段。
+ * 一旦默认值从 fixedProfit 改成 markup，`{...DEFAULT_PRICING, ...row.pricing}`
+ * 会把所有没有该字段的老模板静默升级成新算法 —— 用户什么都没点，
+ * 商品价格却变了。这类「读取时改变历史语义」的 bug 极难排查。
+ *
+ * 规则：只认显式存的 'markup'，其余（含缺失、拼错、null）一律按旧语义。
+ */
+export function resolveStoredFormulaMode(
+  stored: unknown,
+): FormulaMode {
+  if (!stored || typeof stored !== 'object') return 'fixedProfit';
+  return (stored as { formulaMode?: unknown }).formulaMode === 'markup'
+    ? 'markup'
+    : 'fixedProfit';
 }

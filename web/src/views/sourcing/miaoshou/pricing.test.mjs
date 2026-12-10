@@ -22,9 +22,20 @@ new Function('exports', outputText)(pricing);
 
 const RULE = pricing.DEFAULT_PRICING;
 
-test('毛利 = 售价×系数 − (采集价+头程+汇率项)', () => {
-  const cost = pricing.breakdownCost(100, RULE);
-  const expected = cost.salePrice * RULE.coefficient - (100 + RULE.headFee + RULE.exchangeRate);
+/**
+ * 旧算法（fixedProfit）的规则。
+ *
+ * 显式构造而不是用 DEFAULT_PRICING：默认值会在「新建模板用什么算法」
+ * 这类决策里变（已从 fixedProfit 改成 markup），
+ * 依赖默认值会让验旧算法的用例随默认值漂移而失效。
+ */
+const FIXED_PROFIT_RULE = { ...RULE, formulaMode: 'fixedProfit' };
+
+test('毛利 = 售价×系数 − (采集价+头程+汇率项)（fixedProfit）', () => {
+  const cost = pricing.breakdownCost(100, FIXED_PROFIT_RULE);
+  const expected =
+    cost.salePrice * FIXED_PROFIT_RULE.coefficient -
+    (100 + FIXED_PROFIT_RULE.headFee + FIXED_PROFIT_RULE.exchangeRate);
   assert.ok(Math.abs(cost.estimatedProfit - expected) < 0.02);
 });
 
@@ -80,4 +91,23 @@ test('空采集价按 0 处理，不产生 NaN', () => {
   const cost = pricing.breakdownCost(null, RULE);
   assert.equal(cost.collectPrice, 0);
   assert.ok(Number.isFinite(cost.estimatedProfit));
+});
+
+test('markup 模式下毛利随采集价增长（修掉「永远赚 ¥2」的老毛病）', () => {
+  const markupRule = { ...RULE, formulaMode: 'markup', markup: 0.6 };
+  const low = pricing.breakdownCost(15.75, markupRule);
+  const high = pricing.breakdownCost(260, markupRule);
+
+  assert.ok(low.estimatedProfit > 5, '低价品也该有几元毛利');
+  assert.ok(high.estimatedProfit > 100, '高价品毛利应随成本放大');
+  assert.ok(high.estimatedProfit > low.estimatedProfit * 10);
+});
+
+test('markup 模式不乘系数：到手就是售价', () => {
+  const markupRule = { ...RULE, formulaMode: 'markup', markup: 0.6 };
+  const cost = pricing.breakdownCost(100, markupRule);
+  const total = 100 + RULE.headFee + RULE.exchangeRate;
+  // 若误用 fixedProfit 的公式，20% 的加成会被算成亏损
+  assert.ok(cost.estimatedProfit > 0);
+  assert.ok(Math.abs(cost.estimatedProfit - (cost.salePrice - total)) < 0.02);
 });

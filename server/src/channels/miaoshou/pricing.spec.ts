@@ -5,6 +5,8 @@ import {
   DEFAULT_PRICING,
   breakdownCost,
   computePrice,
+  resolveFormulaMode,
+  resolveStoredFormulaMode,
   type PricingRule,
 } from './pricing';
 
@@ -134,6 +136,26 @@ const VECTORS: Array<{ label: string; collect: number; rule: PricingRule }> = [
       coefficient: 0,
     },
   },
+  {
+    label: '成本加成-默认 0.6',
+    collect: 21.83,
+    rule: { ...DEFAULT_PRICING, formulaMode: 'markup', markup: 0.6 },
+  },
+  {
+    label: '成本加成-高单价',
+    collect: 260,
+    rule: { ...DEFAULT_PRICING, formulaMode: 'markup', markup: 0.6 },
+  },
+  {
+    label: '成本加成-markup 为 0（等于成本价）',
+    collect: 50,
+    rule: { ...DEFAULT_PRICING, formulaMode: 'markup', markup: 0 },
+  },
+  {
+    label: '成本加成-markup 负数按 0.6 兜底',
+    collect: 50,
+    rule: { ...DEFAULT_PRICING, formulaMode: 'markup', markup: -1 },
+  },
 ];
 
 describe('computePrice 与前端实现一致', () => {
@@ -196,17 +218,26 @@ describe('computePrice 边界', () => {
 });
 
 describe('breakdownCost 毛利核算', () => {
+  // 这两个用例验的是旧算法（fixedProfit）的拆解口径，
+  // 显式指定而不是依赖 DEFAULT_PRICING —— 默认值改过一次，
+  // 靠默认值会让用例随默认值漂移而失效。
+  const fixedProfitRule: PricingRule = {
+    ...DEFAULT_PRICING,
+    formulaMode: 'fixedProfit',
+  };
+
   it('拆出的成本项与定价规则一致', () => {
-    const result = breakdownCost(100, DEFAULT_PRICING);
+    const result = breakdownCost(100, fixedProfitRule);
     expect(result.collectPrice).toBe(100);
     expect(result.headFee).toBe(1.2);
     expect(result.exchangeRateCost).toBe(3.5);
     expect(result.expectedProfit).toBe(2);
+    // fixedProfit：(100 + 2 + 1.2 + 3.5) / 0.6 = 177.83
     expect(result.salePrice).toBeCloseTo(177.83, 2);
   });
 
-  it('毛利 = 售价×系数 − 三项成本', () => {
-    const result = breakdownCost(100, DEFAULT_PRICING);
+  it('毛利 = 售价×系数 − 三项成本（fixedProfit）', () => {
+    const result = breakdownCost(100, fixedProfitRule);
     const expected = result.salePrice * 0.6 - (100 + 1.2 + 3.5);
     expect(result.estimatedProfit).toBeCloseTo(expected, 1);
   });
@@ -241,5 +272,106 @@ describe('breakdownCost 毛利核算', () => {
     });
     expect(result.estimatedProfit).toBe(-70);
     expect(result.profitMargin).toBeLessThan(0);
+  });
+});
+
+
+describe('成本加成（markup）', () => {
+  const markupRule = { ...DEFAULT_PRICING, formulaMode: 'markup' as const, markup: 0.6 };
+
+  it('售价 = 成本 × 1.6，毛利随成本增长（这正是修掉的老毛病）', () => {
+    const low = breakdownCost(15.75, markupRule);
+    const high = breakdownCost(260, markupRule);
+
+    // 低价品毛利几元，高价品毛利上百 —— 而不是都只有 ¥2
+    expect(low.estimatedProfit).toBeGreaterThan(5);
+    expect(high.estimatedProfit).toBeGreaterThan(100);
+    expect(high.estimatedProfit).toBeGreaterThan(low.estimatedProfit * 10);
+  });
+
+  it('毛利率恒等于 markup ÷ (1+markup)，与采集价无关', () => {
+    // 容差 0.01 而不是 toBeCloseTo(…, 2)：售价先四舍五入到两位小数，
+    // 毛利率再跟着偏移，0.375 会显示成 0.38，这不是算错而是展示精度。
+    for (const collect of [5, 21.83, 88, 260]) {
+      const result = breakdownCost(collect, markupRule);
+      expect(Math.abs(result.profitMargin - 0.6 / 1.6)).toBeLessThan(0.01);
+    }
+  });
+
+  it('markup 模式不除系数：到手就是售价', () => {
+    const result = breakdownCost(100, markupRule);
+    const cost = 100 + DEFAULT_PRICING.headFee + DEFAULT_PRICING.exchangeRate;
+    // 若误用 fixedProfit 的「售价 × 系数」公式，毛利会算成负的
+    expect(result.estimatedProfit).toBeCloseTo(result.salePrice - cost, 1);
+    expect(result.estimatedProfit).toBeGreaterThan(0);
+  });
+
+  it('markup=0 时售价等于成本，毛利为 0', () => {
+    const result = breakdownCost(50, { ...markupRule, markup: 0 });
+    const cost = 50 + DEFAULT_PRICING.headFee + DEFAULT_PRICING.exchangeRate;
+    expect(result.salePrice).toBeCloseTo(cost, 2);
+    expect(result.estimatedProfit).toBeCloseTo(0, 2);
+  });
+
+  it('缺失 formulaMode 的旧模板仍走 fixedProfit，价格一分不变', () => {
+    const legacy = {
+      mode: 'formula' as const,
+      fixedPrice: 0,
+      minPrice: 0,
+      maxPrice: 0,
+      profit: 2,
+      headFee: 1.2,
+      exchangeRate: 3.5,
+      coefficient: 0.6,
+    };
+    // 老公式：(21.83 + 2 + 1.2 + 3.5) / 0.6
+    expect(computePrice(21.83, legacy)).toBe(47.55);
+    expect(resolveFormulaMode(legacy)).toBe('fixedProfit');
+  });
+});
+
+describe('resolveStoredFormulaMode（读取时不得改变历史语义）', () => {
+  it('库里没有 formulaMode 字段 → fixedProfit（老模板价格不变）', () => {
+    // 这是本次改动最危险的路径：默认值已改成 markup，
+    // 若读取时用 {...DEFAULT_PRICING, ...row} 补全，老模板会被静默升级
+    expect(resolveStoredFormulaMode({ mode: 'formula', profit: 2 })).toBe(
+      'fixedProfit',
+    );
+    expect(resolveStoredFormulaMode({})).toBe('fixedProfit');
+    expect(resolveStoredFormulaMode(null)).toBe('fixedProfit');
+    expect(resolveStoredFormulaMode(undefined)).toBe('fixedProfit');
+  });
+
+  it('只有显式存了 markup 才走新算法', () => {
+    expect(resolveStoredFormulaMode({ formulaMode: 'markup' })).toBe('markup');
+  });
+
+  it('拼错或异常值一律回落 fixedProfit', () => {
+    for (const value of ['MarkUp', 'markup ', 'MARKUP', 1, true, {}]) {
+      expect(resolveStoredFormulaMode({ formulaMode: value })).toBe(
+        'fixedProfit',
+      );
+    }
+  });
+
+  it('老模板经 toDto 合并后价格与旧公式一致', () => {
+    // 模拟 toDto 的合并方式：默认值 + 库里的旧定价
+    const stored = {
+      mode: 'formula',
+      fixedPrice: 0,
+      minPrice: 0,
+      maxPrice: 0,
+      profit: 2,
+      headFee: 1.2,
+      exchangeRate: 3.5,
+      coefficient: 0.6,
+    };
+    const merged = {
+      ...DEFAULT_PRICING,
+      ...stored,
+      formulaMode: resolveStoredFormulaMode(stored),
+    };
+    // 旧公式：(21.83 + 2 + 1.2 + 3.5) / 0.6 = 47.55
+    expect(computePrice(21.83, merged)).toBe(47.55);
   });
 });

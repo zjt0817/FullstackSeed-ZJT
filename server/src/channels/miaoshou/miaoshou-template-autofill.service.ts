@@ -9,6 +9,7 @@ import { MiaoshouTemuTemplate } from './entities/miaoshou-temu-template.entity';
 import { MiaoshouCategoryService, type CategoryNode } from './temu/miaoshou-category.service';
 import { CID_GENERIC_TERMS, mergeAliases, normalizeAliases } from './miaoshou-template-keywords';
 import type { TemplateMatchInput } from './miaoshou-template-match.service';
+import { resolveStoredFormulaMode } from './pricing';
 
 /** 自动生成出来的模板：返回给前端直接当匹配结果用 */
 export interface GeneratedTemplate {
@@ -24,6 +25,13 @@ export interface GeneratedTemplate {
   template: Record<string, unknown>;
 }
 
+/**
+ * 新建模板的默认定价。
+ *
+ * 用 markup（成本加成）而不是 fixedProfit：后者毛利恒等于 ¥2、与采集价无关，
+ * ¥260 的货也只赚 ¥2。已有模板没有 formulaMode 字段，仍按 fixedProfit 计算，
+ * 价格一分不变——这里只影响新建的模板。
+ */
 const DEFAULT_PRICING = {
   mode: 'formula',
   fixedPrice: 0,
@@ -33,6 +41,8 @@ const DEFAULT_PRICING = {
   headFee: 1.2,
   exchangeRate: 3.5,
   coefficient: 0.6,
+  formulaMode: 'markup',
+  markup: 0.6,
 };
 
 const DEFAULT_PACKAGE = { length: 0, width: 0, height: 0, weight: 0 };
@@ -422,7 +432,12 @@ export class MiaoshouTemplateAutofillService {
       boundCategories: Array.isArray(row.boundCategories) ? row.boundCategories : [],
       carouselPrompts: Array.isArray(row.carouselPrompts) ? row.carouselPrompts : [],
       aliases: Array.isArray(row.aliases) ? row.aliases : [],
-      pricing: { ...DEFAULT_PRICING, ...(row.pricing ?? {}) },
+      // 缺 formulaMode 时按旧语义 fixedProfit，避免读取时把老模板静默升级成 markup
+      pricing: {
+        ...DEFAULT_PRICING,
+        ...(row.pricing ?? {}),
+        formulaMode: resolveStoredFormulaMode(row.pricing),
+      },
       defaultPackage: { ...DEFAULT_PACKAGE, ...(row.defaultPackage ?? {}) },
       selectedPids: row.selectedPids ?? [],
       attributeDefaults: Array.isArray(row.attributeDefaults) ? row.attributeDefaults : [],

@@ -1,6 +1,16 @@
 import type { PricingRule } from './types';
 
-/** 与“库库上架”一致：公式价默认利润 2、头程 1.2、汇率 3.5、系数 0.6。 */
+/** 公式价算法：fixedProfit = 成本加固定利润；markup = 成本加成。 */
+export type FormulaMode = 'fixedProfit' | 'markup';
+
+/**
+ * 与“库库上架”一致：公式价默认利润 2、头程 1.2、汇率 3.5、系数 0.6。
+ *
+ * 新增 formulaMode 是为了修掉「毛利恒等于 ¥2」的老问题：
+ * 原算法把利润放大 1/系数 倍再乘回系数，毛利与采集价无关，
+ * ¥260 的货也只赚 ¥2。markup 让毛利随成本增长。
+ * 旧模板没有该字段，resolveFormulaMode 会按 fixedProfit 处理，价格一分不变。
+ */
 export const DEFAULT_PRICING: PricingRule = {
   mode: 'formula',
   fixedPrice: 0,
@@ -10,7 +20,20 @@ export const DEFAULT_PRICING: PricingRule = {
   headFee: 1.2,
   exchangeRate: 3.5,
   coefficient: 0.6,
+  // 新建模板默认用成本加成；旧模板无此字段时按 fixedProfit，价格不变
+  formulaMode: 'markup',
+  markup: 0.6,
 };
+
+/** 归一化算法类型：旧模板没有该字段时按 fixedProfit */
+export function resolveFormulaMode(rule: PricingRule): FormulaMode {
+  return rule.formulaMode === 'markup' ? 'markup' : 'fixedProfit';
+}
+
+/** 成本基数：采集价 + 头程 + 汇率项（两种算法共用） */
+function costBase(collectPrice: number, rule: PricingRule): number {
+  return collectPrice + (Number(rule.headFee) || 0) + (Number(rule.exchangeRate) || 0);
+}
 
 export const PRICE_MODE_LABELS: Record<PricingRule['mode'], string> = {
   none: '不设置',
@@ -33,6 +56,13 @@ export function computePrice(collectPrice: number | string | null | undefined, r
   if (rule.mode === 'none') return round(base);
   if (rule.mode === 'fixed') return round(rule.fixedPrice);
   if (rule.mode === 'range') return round(Math.min(Math.max(base, Number(rule.minPrice) || 0), Number(rule.maxPrice) || base));
+  // 成本加成：售价 = 成本 × (1 + markup)。不除系数——加成率本身就是留存比例。
+  if (resolveFormulaMode(rule) === 'markup') {
+    const rate = Number(rule.markup);
+    const markup = Number.isFinite(rate) && rate >= 0 ? rate : 0.6;
+    return round(costBase(base, rule) * (1 + markup));
+  }
+
   const coefficient = Number(rule.coefficient) > 0 ? Number(rule.coefficient) : 0.6;
   const total = base + (Number(rule.profit) || 0) + (Number(rule.headFee) || 0) + (Number(rule.exchangeRate) || 0);
   return round(total / coefficient);
@@ -85,8 +115,11 @@ export function breakdownCost(
   const expectedProfit = Number(rule.profit) || 0;
   const coefficient = Number(rule.coefficient) > 0 ? Number(rule.coefficient) : 0.6;
 
+  // fixedProfit 的系数是到手比例；markup 的加成率已含留存，到手即售价。
+  // 套同一个式子会把 markup 的毛利算少一大截（20% 加成会被算成亏损）。
+  const netIncome = resolveFormulaMode(rule) === 'markup' ? salePrice : salePrice * coefficient;
   const estimatedProfit = roundSigned(
-    salePrice * coefficient - (base + headFee + exchangeRateCost),
+    netIncome - (base + headFee + exchangeRateCost),
   );
   return {
     collectPrice: round(base),

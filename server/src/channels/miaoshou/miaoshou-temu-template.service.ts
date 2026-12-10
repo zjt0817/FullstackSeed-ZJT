@@ -4,9 +4,17 @@ import { Repository } from 'typeorm';
 import { MiaoshouTemuTemplate } from './entities/miaoshou-temu-template.entity';
 import { BUILTIN_IMAGE_TEMPLATES, buildTemuImageRule } from './miaoshou-temu-builtin-templates';
 import { normalizeAliases } from './miaoshou-template-keywords';
+import { resolveStoredFormulaMode } from './pricing';
 import { build1688SuitePrompts } from './temu/temu-1688-suite-presets';
 import { ensureSixCarouselPrompts } from './temu/temu-carousel-presets';
 
+/**
+ * 新建模板的默认定价。
+ *
+ * 用 markup（成本加成）而不是 fixedProfit：后者毛利恒等于 ¥2、与采集价无关，
+ * ¥260 的货也只赚 ¥2。已有模板没有 formulaMode 字段，仍按 fixedProfit 计算，
+ * 价格一分不变——这里只影响新建的模板。
+ */
 const DEFAULT_PRICING = {
   mode: 'formula',
   fixedPrice: 0,
@@ -16,6 +24,8 @@ const DEFAULT_PRICING = {
   headFee: 1.2,
   exchangeRate: 3.5,
   coefficient: 0.6,
+  formulaMode: 'markup',
+  markup: 0.6,
 };
 
 /** 默认包装尺寸重量（cm / g）。全 0 = 不兜底，保持"资料缺失就留缺项"的旧行为。 */
@@ -253,7 +263,19 @@ export class MiaoshouTemuTemplateService {
         ? ensureSixCarouselPrompts(row.carouselPrompts, row.categoryName || row.name)
         : build1688SuitePrompts(row.categoryName || row.name),
       aliases: Array.isArray(row.aliases) ? row.aliases : [],
-      pricing: { ...DEFAULT_PRICING, ...(row.pricing ?? {}) },
+      /**
+       * 定价合并。
+       *
+       * **不能直接展开 DEFAULT_PRICING**：老模板没有 formulaMode 字段，
+       * 一旦默认值改成 markup，读取时就会把老模板静默升级成新算法，
+       * 价格随之改变 —— 而用户什么都没点。
+       * resolveStoredFormulaMode 只认显式存的 markup，其余按旧语义。
+       */
+      pricing: {
+        ...DEFAULT_PRICING,
+        ...(row.pricing ?? {}),
+        formulaMode: resolveStoredFormulaMode(row.pricing),
+      },
       defaultPackage: this.normalizePackage(row.defaultPackage),
       selectedPids: row.selectedPids ?? [],
       attributeDefaults: Array.isArray(row.attributeDefaults) ? row.attributeDefaults : [],
