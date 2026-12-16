@@ -38,6 +38,7 @@ import { KnowledgeColloquialTermsModule } from './knowledge-colloquial-terms/kno
 import { AiCommandDefinitionsModule } from './ai-command-definitions/ai-command-definitions.module';
 import { ProductCatalogModule } from './product-catalog/product-catalog.module';
 import { OrderModule } from './order/order.module';
+import { InventoryModule } from './inventory/inventory.module';
 import { AiWorkflowsModule } from './ai-workflows/ai-workflows.module';
 import { AgentAppsModule } from './agent-apps/agent-apps.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -210,6 +211,7 @@ import { RuntimeModule } from './common/runtime/runtime.module';
     KnowledgeColloquialTermsModule,
     ProductCatalogModule,
     OrderModule,
+    InventoryModule,
     AiCommandDefinitionsModule,
     KnowledgeChunkConfigsModule,
     VectorConfigsModule,

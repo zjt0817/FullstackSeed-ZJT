@@ -59,6 +59,17 @@ export class SalesOrder {
   @Column({ type: 'timestamp', nullable: true })
   shippedAt: Date | null;
 
+  /**
+   * 库存联动标记：同一订单重复同步时，库存只能动一次。
+   * - inventoryReserved：已按订单明细锁定 reserved；
+   * - inventoryShipped：已扣 onHand 并释放 reserved。
+   */
+  @Column({ type: 'tinyint', default: 0 })
+  inventoryReserved: boolean;
+
+  @Column({ type: 'tinyint', default: 0 })
+  inventoryShipped: boolean;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;
 

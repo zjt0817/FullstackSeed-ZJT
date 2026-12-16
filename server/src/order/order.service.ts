@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SalesOrder } from './entities/sales-order.entity';
@@ -8,20 +8,26 @@ import { Shop } from '../channels/shops/entities/shop.entity';
 import { ShopsService } from '../channels/shops/shops.service';
 import { TemuClientService } from '../channels/temu/temu-client.service';
 import { TEMU_METHODS } from '../channels/temu/temu-endpoints';
+import { InventoryService } from '../inventory/inventory.service';
 
 /**
- * 订单接入（ERP 阶段二）。
+ * 订单接入（ERP 阶段二）+ 库存联动（阶段三）。
  *
- * 核心三件事：
+ * 四件事：
  * 1. **幂等**：`(platform, platformOrderId)` 唯一约束 + 逐单 upsert，
  *    同步接口重复调用不会产生重复订单；已存在的订单只更新状态与金额，
  *    绝不再次插入明细。
  * 2. **成本冻结**：下单时把 SKU 当前采购价写进 `costPriceSnapshot`，
  *    后面改采购价不会让历史毛利变脸。
  * 3. **可失败重试**：单条订单解析失败只跳过这一条并记录原因，不影响整批。
+ * 4. **库存联动**：新订单锁定库存（reserved），发货扣减在库并释放锁定，
+ *    取消释放锁定。三件事各用 `inventoryReserved` / `inventoryShipped` 标记，
+ *    同一订单的库存动作只发生一次 —— 否则重复同步会把库存扣穿。
  */
 @Injectable()
 export class OrderService {
+  private readonly logger = new Logger(OrderService.name);
+
   constructor(
     @InjectRepository(SalesOrder)
     private readonly orderRepository: Repository<SalesOrder>,
@@ -33,6 +39,7 @@ export class OrderService {
     private readonly shopRepository: Repository<Shop>,
     private readonly shopsService: ShopsService,
     private readonly temu: TemuClientService,
+    private readonly inventoryService: InventoryService,
   ) {}
 
   /**
@@ -147,7 +154,7 @@ export class OrderService {
     const createdRaw = Number(raw.createTime ?? 0);
     const orderedAt = createdRaw > 0 ? new Date(createdRaw * 1000) : new Date();
 
-    return this.orderRepository.manager.transaction(async (manager) => {
+    const outcome = await this.orderRepository.manager.transaction(async (manager) => {
       const orderRepo = manager.getRepository(SalesOrder);
       const itemRepo = manager.getRepository(SalesOrderItem);
 
@@ -159,7 +166,7 @@ export class OrderService {
           totalAmount: Math.round(totalAmount * 100) / 100,
           updatedAt: new Date(),
         });
-        return 'updated';
+        return { kind: 'updated' as const, orderId: existing.id };
       }
 
       const order = await orderRepo.save(
@@ -197,8 +204,100 @@ export class OrderService {
           }),
         );
       }
-      return 'created';
+      return { kind: 'created' as const, orderId: order.id };
     });
+
+    // 库存联动放在订单事务之外：库存不足不应该把订单回滚掉（订单是平台推来的事实，
+    // 不能因为本地没库存就不记这笔账），失败只记日志并留待人工处理。
+    await this.syncInventoryForOrder(outcome.orderId, status);
+    return outcome.kind;
+  }
+
+  /**
+   * 按订单当前状态做库存联动，幂等。
+   *
+   * 用两个标记位保证每步只做一次：
+   * - 首次见到订单（任意状态）→ 锁定库存（reserved += qty），置 inventoryReserved；
+   * - 状态变为 shipped/completed → 扣在库并释放锁定，置 inventoryShipped；
+   * - 状态变为 cancelled → 释放锁定（在库不变）。
+   *
+   * 库存不足时不抛错（订单仍要落库），只记日志。
+   */
+  private async syncInventoryForOrder(orderId: number, status: string): Promise<void> {
+    const order = await this.orderRepository.findOne({ where: { id: orderId } });
+    if (!order) return;
+    const items = await this.itemRepository.find({ where: { orderId } });
+    if (!items.length) return;
+
+    // 1) 首次锁定：不管当前是什么状态，先把库存锁上（已取消的订单不锁）
+    if (!order.inventoryReserved && status !== 'cancelled') {
+      let allReserved = true;
+      for (const item of items) {
+        if (!item.skuCode) continue;
+        try {
+          await this.inventoryService.reserveForOrder({
+            skuCode: item.skuCode,
+            quantity: item.quantity,
+            refId: order.platformOrderId,
+          });
+        } catch (error) {
+          allReserved = false;
+          this.logger.warn(
+            `订单 ${order.platformOrderId} 锁定库存失败（SKU ${item.skuCode}）：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+          break;
+        }
+      }
+      // 只有全部锁成功才置标记，否则下次同步还会尝试补锁
+      if (allReserved) {
+        await this.orderRepository.update(orderId, { inventoryReserved: true });
+        order.inventoryReserved = true;
+      }
+    }
+
+    // 2) 已发货/已完成：扣在库并释放锁定（只做一次）
+    if (
+      (status === 'shipped' || status === 'completed') &&
+      order.inventoryReserved &&
+      !order.inventoryShipped
+    ) {
+      let allShipped = true;
+      for (const item of items) {
+        if (!item.skuCode) continue;
+        try {
+          await this.inventoryService.shipForOrder({
+            skuCode: item.skuCode,
+            quantity: item.quantity,
+            refId: order.platformOrderId,
+          });
+        } catch (error) {
+          allShipped = false;
+          this.logger.warn(
+            `订单 ${order.platformOrderId} 发货扣减库存失败（SKU ${item.skuCode}）：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+      if (allShipped) {
+        await this.orderRepository.update(orderId, { inventoryShipped: true });
+      }
+    }
+
+    // 3) 已取消：释放锁定（在库不变）
+    if (status === 'cancelled' && order.inventoryReserved && !order.inventoryShipped) {
+      for (const item of items) {
+        if (!item.skuCode) continue;
+        await this.inventoryService.releaseForOrder({
+          skuCode: item.skuCode,
+          quantity: item.quantity,
+          refId: order.platformOrderId,
+        });
+      }
+      await this.orderRepository.update(orderId, { inventoryReserved: false });
+    }
   }
 
   /** Temu 状态 → 本系统状态 */
