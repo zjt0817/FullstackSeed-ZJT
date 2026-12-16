@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UploadedFile,
@@ -16,6 +17,9 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { ProductExcelService } from './product-excel.service';
 import { ProductExportService } from './product-export.service';
+import { SkuPricingService } from './sku-pricing.service';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import {
@@ -26,6 +30,8 @@ import {
   QueryProductDto,
   QueryProductSkuDto,
   UpdateProductDto,
+  UpdateSkuPricingDto,
+  SuggestSkuPriceDto,
   UpdateProductSkuDto,
 } from './dto/product-catalog.dto';
 import { ProductCatalogService } from './product-catalog.service';
@@ -38,6 +44,7 @@ export class ProductCatalogController {
     private readonly productCatalogService: ProductCatalogService,
     private readonly productExcelService: ProductExcelService,
     private readonly productExportService: ProductExportService,
+    private readonly skuPricingService: SkuPricingService,
   ) {}
 
   @Get('products/template')
@@ -171,6 +178,48 @@ export class ProductCatalogController {
   @ApiOperation({ summary: '查询 SKU 详情' })
   findSku(@Param('id', ParseIntPipe) id: number) {
     return this.productCatalogService.findSku(id);
+  }
+
+  /** SKU 价格与毛利（采购价/头程/平台费/售价都落库后，毛利可直接算）。 */
+  @Get('product-skus/:id/pricing')
+  @RequirePermissions('ProductSku.read')
+  @ApiOperation({ summary: '查询 SKU 价格与毛利' })
+  getPricing(@Param('id', ParseIntPipe) id: number) {
+    return this.skuPricingService.getPricing(id);
+  }
+
+  /** 修改 SKU 价格；只有值真的变了才写快照，避免重复保存刷出行。 */
+  @Put('product-skus/:id/pricing')
+  @RequirePermissions('ProductSku.update')
+  @ApiOperation({ summary: '修改 SKU 价格并写价格快照' })
+  updatePricing(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSkuPricingDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.skuPricingService.updatePricing(id, dto, user?.username ?? '');
+  }
+
+  /** SKU 价格历史（倒序，最新在前）。 */
+  @Get('product-skus/:id/pricing-history')
+  @RequirePermissions('ProductSku.read')
+  @ApiOperation({ summary: 'SKU 价格历史' })
+  getPricingHistory(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit') limit?: string,
+  ) {
+    return this.skuPricingService.getHistory(id, Number(limit) || 50);
+  }
+
+  /** 按目标毛利率反推建议售价：售价 = 成本 ÷ (1 − 目标毛利率)。 */
+  @Post('product-skus/:id/pricing/suggest')
+  @RequirePermissions('ProductSku.read')
+  @ApiOperation({ summary: '按目标毛利率反推建议售价' })
+  suggestSalePrice(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SuggestSkuPriceDto,
+  ) {
+    return this.skuPricingService.suggestSalePrice(id, dto?.targetMarginRate ?? 0.3);
   }
 
   @Post('product-skus')

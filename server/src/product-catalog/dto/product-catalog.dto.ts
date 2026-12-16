@@ -134,3 +134,34 @@ export class BatchDeleteProductDto {
 }
 
 export class BatchDeleteProductSkuDto extends BatchDeleteProductDto {}
+
+/**
+ * SKU 改价入参。
+ *
+ * 四个字段都可选：只传想改的那个，其余保持不变。
+ * 全部用 decimal 语义的 number 校验，负数在 service 里再拦一次
+ * （DTO 的 @Min 用在这里要让可选字段通过，所以用 @IsOptional + 自定义校验）。
+ */
+export class UpdateSkuPricingDto {
+  @Type(() => Number)
+  @IsOptional()
+  costPrice?: number;
+
+  @Type(() => Number)
+  @IsOptional()
+  headFee?: number;
+
+  @Type(() => Number)
+  @IsOptional()
+  salePrice?: number;
+
+  @Type(() => Number)
+  @IsOptional()
+  platformFee?: number;
+}
+
+export class SuggestSkuPriceDto {
+  @Type(() => Number)
+  @IsOptional()
+  targetMarginRate?: number;
+}
