@@ -39,6 +39,7 @@ import { AiCommandDefinitionsModule } from './ai-command-definitions/ai-command-
 import { ProductCatalogModule } from './product-catalog/product-catalog.module';
 import { OrderModule } from './order/order.module';
 import { InventoryModule } from './inventory/inventory.module';
+import { PurchaseModule } from './purchase/purchase.module';
 import { AiWorkflowsModule } from './ai-workflows/ai-workflows.module';
 import { AgentAppsModule } from './agent-apps/agent-apps.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -212,6 +213,7 @@ import { RuntimeModule } from './common/runtime/runtime.module';
     ProductCatalogModule,
     OrderModule,
     InventoryModule,
+    PurchaseModule,
     AiCommandDefinitionsModule,
     KnowledgeChunkConfigsModule,
     VectorConfigsModule,

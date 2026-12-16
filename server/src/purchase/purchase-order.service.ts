@@ -1,0 +1,195 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { PurchaseOrder } from './entities/purchase-order.entity';
+import { PurchaseOrderItem } from './entities/purchase-order-item.entity';
+import {
+  CreatePurchaseOrderDto,
+  QueryPurchaseOrderDto,
+  ReceivePurchaseOrderDto,
+} from './dto/purchase.dto';
+import { InventoryService } from '../inventory/inventory.service';
+
+/**
+ * 采购单（ERP 阶段四）。
+ *
+ * 状态机：draft → ordered → received（可分批）→ cancelled。
+ * 入库规则：
+ * - 同一明细行累计 receivedQty 不能超过 quantity（防超收）；
+ * - 一张单只能「入库」一次全部行；分批到货走 receive(items) 指定行与数量；
+ * - 重复入库会被拦（receivedQty 已满时再收直接拒绝）—— 这是库存数据不被重复抬高的关键。
+ *
+ * 入库与库存写入同一事务：明细行了 receivedQty 而库存没加，或反过来，都不允许出现。
+ */
+@Injectable()
+export class PurchaseOrderService {
+  constructor(
+    @InjectRepository(PurchaseOrder)
+    private readonly orderRepo: Repository<PurchaseOrder>,
+    @InjectRepository(PurchaseOrderItem)
+    private readonly itemRepo: Repository<PurchaseOrderItem>,
+    private readonly inventoryService: InventoryService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  async list(query: QueryPurchaseOrderDto) {
+    const page = Math.max(Number(query.page) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(query.pageSize) || 10, 1), 100);
+    const qb = this.orderRepo.createQueryBuilder('po');
+    if (query.status) qb.andWhere('po.status = :status', { status: query.status });
+    if (query.supplierId) qb.andWhere('po.supplierId = :sid', { sid: query.supplierId });
+    if (query.keyword) qb.andWhere('po.poNo LIKE :kw', { kw: `%${query.keyword}%` });
+    const [list, total] = await qb
+      .orderBy('po.id', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getManyAndCount();
+    return { list, total };
+  }
+
+  async get(id: number) {
+    const po = await this.orderRepo.findOne({ where: { id } });
+    if (!po) throw new NotFoundException('采购单不存在');
+    const items = await this.itemRepo.find({ where: { poId: id } });
+    return { ...po, items };
+  }
+
+  async create(dto: CreatePurchaseOrderDto, createdBy = '') {
+    const totalAmount = dto.items.reduce(
+      (sum, item) => sum + Number(item.quantity) * Number(item.unitCost),
+      0,
+    );
+    return this.dataSource.transaction(async (manager) => {
+      const orderRepo = manager.getRepository(PurchaseOrder);
+      const itemRepo = manager.getRepository(PurchaseOrderItem);
+      const duplicate = await orderRepo.findOne({ where: { poNo: dto.poNo.trim() } });
+      if (duplicate) throw new BadRequestException('采购单号已存在');
+      const po = await orderRepo.save(
+        orderRepo.create({
+          poNo: dto.poNo.trim(),
+          supplierId: dto.supplierId ?? null,
+          status: 'draft',
+          totalAmount: Math.round(totalAmount * 100) / 100,
+          warehouse: dto.warehouse?.trim() || 'default',
+          remark: dto.remark?.trim() || '',
+          createdBy,
+        }),
+      );
+      for (const item of dto.items) {
+        await itemRepo.save(
+          itemRepo.create({
+            poId: po.id,
+            skuCode: item.skuCode.trim(),
+            productName: item.productName?.trim() || '',
+            quantity: Number(item.quantity),
+            unitCost: Math.round(Number(item.unitCost) * 100) / 100,
+            receivedQty: 0,
+          }),
+        );
+      }
+      return po;
+    });
+  }
+
+  /** 标记为已下单（只有 draft 可以） */
+  async markOrdered(id: number) {
+    const po = await this.get(id);
+    if (po.status !== 'draft') {
+      throw new BadRequestException(`只有草稿状态的采购单可以下单（当前 ${po.status}）`);
+    }
+    await this.orderRepo.update(id, { status: 'ordered', orderedAt: new Date() });
+    return this.get(id);
+  }
+
+  /**
+   * 采购入库。
+   *
+   * 不传 items → 把全部未入库的明细按剩余数量入库（一次性收货）；
+   * 传 items → 只入指定行指定数量（分批到货）。
+   * 每行累加 receivedQty，不允许超过 quantity。
+   * 全部明细收满后采购单状态置 received 并写 receivedAt。
+   */
+  async receive(id: number, dto: ReceivePurchaseOrderDto = {}) {
+    const po = await this.get(id);
+    if (po.status === 'draft') {
+      throw new BadRequestException('草稿状态的采购单不能入库，请先下单');
+    }
+    if (po.status === 'cancelled') {
+      throw new BadRequestException('已取消的采购单不能入库');
+    }
+    const warehouse = dto.warehouse?.trim() || po.warehouse || 'default';
+
+    return this.dataSource.transaction(async (manager) => {
+      const itemRepo = manager.getRepository(PurchaseOrderItem);
+      const orderRepo = manager.getRepository(PurchaseOrder);
+
+      const items = await itemRepo.find({ where: { poId: id } });
+      if (!items.length) throw new BadRequestException('采购单没有明细，无法入库');
+
+      // 要收哪些行、各收多少
+      const plan: Array<{ item: PurchaseOrderItem; quantity: number }> = [];
+      if (dto.items?.length) {
+        for (const req of dto.items) {
+          const item = items.find((row) => row.id === req.itemId);
+          if (!item) throw new BadRequestException(`明细行 ${req.itemId} 不属于该采购单`);
+          const remaining = Number(item.quantity) - Number(item.receivedQty);
+          if (req.quantity > remaining) {
+            throw new BadRequestException(
+              `明细行 ${item.skuCode} 剩余可入库 ${remaining}，请求入库 ${req.quantity}`,
+            );
+          }
+          plan.push({ item, quantity: req.quantity });
+        }
+      } else {
+        for (const item of items) {
+          const remaining = Number(item.quantity) - Number(item.receivedQty);
+          if (remaining > 0) plan.push({ item, quantity: remaining });
+        }
+      }
+      if (!plan.length) throw new BadRequestException('没有可入库的数量（明细已全部入库）');
+
+      for (const { item, quantity } of plan) {
+        // 同一事务里写库存：入库存与 receivedQty 要么都成功，要么都失败
+        await this.inventoryService.inbound({
+          skuCode: item.skuCode,
+          warehouse,
+          quantity,
+          type: 'purchase_in',
+          refId: po.poNo,
+          note: dto.remark?.trim() || `采购单 ${po.poNo} 入库`,
+          operator: 'system',
+          manager,
+        });
+        item.receivedQty = Number(item.receivedQty) + quantity;
+        await itemRepo.save(item);
+      }
+
+      // 是否全部收满
+      const refreshed = await itemRepo.find({ where: { poId: id } });
+      const fullyReceived = refreshed.every(
+        (item) => Number(item.receivedQty) >= Number(item.quantity),
+      );
+      if (fullyReceived) {
+        await orderRepo.update(id, { status: 'received', receivedAt: new Date() });
+      }
+
+      /**
+       * 必须在事务内读回：事务外的 repository 走另一条连接，
+       * MySQL REPEATABLE READ 下读到的还是提交前的旧快照（接口会返回
+       * receivedQty=0 这种假数据，实际库里已经写了）。用事务内的 manager 读。
+       */
+      const freshOrder = await orderRepo.findOne({ where: { id } });
+      const freshItems = await itemRepo.find({ where: { poId: id } });
+      return { ...(freshOrder ?? po), items: freshItems };
+    });
+  }
+
+  async cancel(id: number) {
+    const po = await this.get(id);
+    if (po.status === 'received') {
+      throw new BadRequestException('已入库的采购单不能取消');
+    }
+    await this.orderRepo.update(id, { status: 'cancelled' });
+    return this.get(id);
+  }
+}

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { SkuInventory } from './entities/sku-inventory.entity';
 import { InventoryMovement } from './entities/inventory-movement.entity';
 import { SalesOrder } from '../order/entities/sales-order.entity';
@@ -79,6 +79,12 @@ export class InventoryService {
     refId?: string;
     note?: string;
     operator?: string;
+    /**
+     * 可选：调用方已有事务时传入其 EntityManager，让入库与调用方的写操作
+     * 落在同一个事务里（采购入库要和 purchase_order_items.receivedQty 原子）。
+     * 不传则自己开事务（单次人工入库）。
+     */
+    manager?: EntityManager;
   }) {
     const quantity = Number(input.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -87,7 +93,7 @@ export class InventoryService {
     const warehouse = input.warehouse?.trim() || 'default';
     const type = input.type ?? 'manual_adjust';
 
-    return this.dataSource.transaction(async (manager) => {
+    const run = async (manager: EntityManager) => {
       const repo = manager.getRepository(SkuInventory);
       const row = await this.ensureRow(repo, input.skuCode, warehouse);
       row.onHand = Number(row.onHand) + quantity;
@@ -102,7 +108,11 @@ export class InventoryService {
         operator: input.operator ?? '',
       });
       return row;
-    });
+    };
+
+    return input.manager
+      ? run(input.manager)
+      : this.dataSource.transaction(run);
   }
 
   /**

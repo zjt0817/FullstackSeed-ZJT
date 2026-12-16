@@ -1,0 +1,270 @@
+import { BadRequestException } from '@nestjs/common';
+import { PurchaseOrderService } from './purchase-order.service';
+
+/**
+ * 采购单的核心不变量：
+ * 1. 入库累计 receivedQty 不超过 quantity（防超收）；
+ * 2. 已全部入库的单再次入库被拒（防重复抬高库存）；
+ * 3. 草稿/已取消的单不能入库；
+ * 4. 总金额 = Σ(数量 × 单价)。
+ * 用最小替身测这些契约，不连数据库。
+ */
+describe('PurchaseOrderService 纯逻辑', () => {
+  const makeService = (overrides: Record<string, unknown> = {}) => {
+    const orderRepo = {
+      findOne: jest.fn(),
+      update: jest.fn().mockResolvedValue(undefined),
+      save: jest.fn(),
+    };
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      save: jest.fn(),
+    };
+    const inventoryService = { inbound: jest.fn().mockResolvedValue({}) };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      dataSource as never,
+    );
+    Object.assign(service as object, overrides);
+    return { service, orderRepo, itemRepo, inventoryService };
+  };
+
+  it('创建采购单：总金额 = Σ(数量 × 单价)', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+      save: jest.fn(async (v: { poNo: string }) => ({ id: 1, ...v })),
+      create: jest.fn((v: unknown) => v),
+    };
+    const itemRepo = {
+      save: jest.fn().mockResolvedValue({}),
+      create: jest.fn((v: unknown) => v),
+    };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      {} as never,
+      dataSource as never,
+    );
+    const po = await service.create({
+      poNo: 'PO-TEST-1',
+      items: [
+        { skuCode: 'SKU-A', quantity: 10, unitCost: 5.5 },
+        { skuCode: 'SKU-B', quantity: 3, unitCost: 2 },
+      ],
+    });
+    expect(po.poNo).toBe('PO-TEST-1');
+    const createdOrder = orderRepo.create.mock.calls[0][0] as { totalAmount: number };
+    expect(createdOrder.totalAmount).toBe(61);
+  });
+
+  it('采购单号重复 → 拒绝', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({ id: 9, poNo: 'PO-DUP' }),
+      update: jest.fn(),
+    };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({ getRepository: () => orderRepo }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      {} as never,
+      {} as never,
+      dataSource as never,
+    );
+    await expect(
+      service.create({ poNo: 'PO-DUP', items: [{ skuCode: 'A', quantity: 1, unitCost: 1 }] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('草稿单不能入库', async () => {
+    const { service, orderRepo } = makeService();
+    orderRepo.findOne.mockResolvedValue({ id: 1, status: 'draft', poNo: 'PO-1', warehouse: 'default' });
+    await expect(service.receive(1, {})).rejects.toThrow('先下单');
+  });
+
+  it('已取消的单不能入库', async () => {
+    const { service, orderRepo } = makeService();
+    orderRepo.findOne.mockResolvedValue({ id: 1, status: 'cancelled', poNo: 'PO-1', warehouse: 'default' });
+    await expect(service.receive(1, {})).rejects.toThrow('已取消');
+  });
+
+  it('一次性入库：未入库行按剩余数量全部入，库存与 receivedQty 同步', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'ordered', poNo: 'PO-1', warehouse: 'default',
+      }),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
+    const items = [
+      { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 0 },
+      { id: 12, skuCode: 'SKU-B', quantity: 5, receivedQty: 0 },
+    ];
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue(items),
+      save: jest.fn(async (item: { receivedQty: number }) => item),
+    };
+    const inventoryService = { inbound: jest.fn().mockResolvedValue({}) };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      dataSource as never,
+    );
+    await service.receive(1, {});
+    expect(inventoryService.inbound).toHaveBeenCalledTimes(2);
+    expect(inventoryService.inbound).toHaveBeenCalledWith(
+      expect.objectContaining({ skuCode: 'SKU-A', quantity: 10, type: 'purchase_in', refId: 'PO-1' }),
+    );
+    expect(items[0].receivedQty).toBe(10);
+    expect(items[1].receivedQty).toBe(5);
+    // 全部收满 → 状态置 received
+    expect(orderRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: 'received' }));
+  });
+
+  it('超收：请求入库数量超过剩余 → 拒绝，且不写库存', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'ordered', poNo: 'PO-1', warehouse: 'default',
+      }),
+      update: jest.fn(),
+    };
+    const items = [{ id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 8 }];
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue(items),
+      save: jest.fn(),
+    };
+    const inventoryService = { inbound: jest.fn() };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      dataSource as never,
+    );
+    await expect(
+      service.receive(1, { items: [{ itemId: 11, quantity: 3 }] }),
+    ).rejects.toThrow('剩余可入库');
+    expect(inventoryService.inbound).not.toHaveBeenCalled();
+    expect(items[0].receivedQty).toBe(8);
+  });
+
+  it('分批入库：只入指定行的指定数量', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'ordered', poNo: 'PO-1', warehouse: 'default',
+      }),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
+    const items = [
+      { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 0 },
+      { id: 12, skuCode: 'SKU-B', quantity: 5, receivedQty: 0 },
+    ];
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue(items),
+      save: jest.fn(async (item: { receivedQty: number }) => item),
+    };
+    const inventoryService = { inbound: jest.fn().mockResolvedValue({}) };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      dataSource as never,
+    );
+    await service.receive(1, { items: [{ itemId: 11, quantity: 4 }] });
+    expect(inventoryService.inbound).toHaveBeenCalledTimes(1);
+    expect(inventoryService.inbound).toHaveBeenCalledWith(
+      expect.objectContaining({ skuCode: 'SKU-A', quantity: 4 }),
+    );
+    expect(items[0].receivedQty).toBe(4);
+    expect(items[1].receivedQty).toBe(0);
+    // 未收满 → 状态不置 received
+    expect(orderRepo.update).not.toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ status: 'received' }),
+    );
+  });
+
+  it('已全部入库的单再入库 → 拒绝', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'received', poNo: 'PO-1', warehouse: 'default',
+      }),
+      update: jest.fn(),
+    };
+    const itemRepo = { find: jest.fn().mockResolvedValue([
+      { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 10 },
+    ]), save: jest.fn() };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) =>
+            entity?.name === 'PurchaseOrderItem' ? itemRepo : orderRepo,
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      { inbound: jest.fn() } as never,
+      dataSource as never,
+    );
+    await expect(service.receive(1, {})).rejects.toThrow('没有可入库的数量');
+  });
+
+  it('标记已下单：只有草稿可以', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({ id: 1, status: 'ordered', poNo: 'PO-1' }),
+      update: jest.fn(),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      { find: jest.fn() } as never,
+      {} as never,
+      {} as never,
+    );
+    await expect(service.markOrdered(1)).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
