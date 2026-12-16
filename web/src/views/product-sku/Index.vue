@@ -24,6 +24,8 @@ const columns: TableColumn[] = [
   { prop: 'productName', label: '所属产品', minWidth: 160 },
   { prop: 'name', label: 'SKU 名称 / 规格名', minWidth: 180 },
   { prop: 'specifications', label: '规格参数', minWidth: 260, slot: true },
+  { prop: 'salePrice', label: '售价', width: 110, slot: true },
+  { prop: 'costPrice', label: '采购价', width: 110, slot: true },
   { prop: 'isEnabled', label: '状态', width: 90, slot: true },
   { prop: 'updatedAt', label: '更新时间', width: 180, slot: true },
 ];
@@ -87,6 +89,14 @@ function batchDeleteRequest(payload: { ids: Array<number | string> }) {
         </Button>
       </template>
       <template #column-specifications="{ row }"><span>{{ formatSpecifications(row.specifications) }}</span></template>
+      <template #column-salePrice="{ row }">
+        <span :class="{ 'is-loss': Number(row.salePrice) > 0 && Number(row.salePrice) - Number(row.costPrice || 0) - Number(row.headFee || 0) - Number(row.platformFee || 0) < 0 }">
+          {{ Number(row.salePrice) > 0 ? '¥' + Number(row.salePrice).toFixed(2) : '—' }}
+        </span>
+      </template>
+      <template #column-costPrice="{ row }">
+        {{ Number(row.costPrice) > 0 ? '¥' + Number(row.costPrice).toFixed(2) : '—' }}
+      </template>
       <template #column-isEnabled="{ row }">
         <el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag>
       </template>
@@ -95,3 +105,7 @@ function batchDeleteRequest(payload: { ids: Array<number | string> }) {
     <Edit v-model:visible="editVisible" :row="editingRow" @success="tableRef?.refresh()" />
   </PageContainer>
 </template>
+
+<style scoped>
+.is-loss { color: var(--el-color-danger); font-weight: 600; }
+</style>

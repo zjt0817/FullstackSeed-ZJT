@@ -70,6 +70,14 @@ export interface ProductSku {
   name: string;
   specifications: Record<string, unknown>;
   isEnabled: boolean;
+  /** 采购价（人民币） */
+  costPrice?: number;
+  /** 头程费用（人民币） */
+  headFee?: number;
+  /** 售价（人民币） */
+  salePrice?: number;
+  /** 平台费用（人民币） */
+  platformFee?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -175,5 +183,69 @@ export function deleteProductSku(id: number) {
 export function batchDeleteProductSkus(ids: Array<number | string>) {
   return request.post<unknown, { ids: number[] }>('/product-skus/batch-delete', {
     ids: ids.map(Number),
+  });
+}
+
+/**
+ * SKU 价格与毛利。
+ *
+ * 与产品库页面上的「毛利」列口径一致：毛利 = 售价 − 采购价 − 头程 − 平台费。
+ * 亏损时 grossProfit 为负数，界面要原样显示而不是截成 0。
+ */
+export interface SkuPricing {
+  skuId: number;
+  costPrice: number;
+  headFee: number;
+  salePrice: number;
+  platformFee: number;
+  grossProfit: number;
+  marginRate: number;
+}
+
+export interface SkuPricingInput {
+  costPrice?: number;
+  headFee?: number;
+  salePrice?: number;
+  platformFee?: number;
+}
+
+export interface SkuPriceSnapshot {
+  id: number;
+  skuId: number;
+  costPrice: number;
+  headFee: number;
+  salePrice: number;
+  platformFee: number;
+  marginRate: number;
+  grossProfit: number;
+  changedBy: string;
+  createdAt: string;
+}
+
+export interface SkuPriceSuggestion {
+  skuId: number;
+  totalCost: number;
+  targetMarginRate: number;
+  suggestedSalePrice: number;
+  currentMarginRate: number;
+}
+
+export function getSkuPricing(skuId: number) {
+  return request.get<unknown, SkuPricing>(`/product-skus/${skuId}/pricing`);
+}
+
+export function updateSkuPricing(skuId: number, data: SkuPricingInput) {
+  return request.put<unknown, SkuPricing & { snapshot: unknown }>(`/product-skus/${skuId}/pricing`, data);
+}
+
+export function getSkuPricingHistory(skuId: number, limit = 50) {
+  return request.get<unknown, SkuPriceSnapshot[]>(`/product-skus/${skuId}/pricing-history`, {
+    params: { limit },
+  });
+}
+
+export function suggestSkuSalePrice(skuId: number, targetMarginRate: number) {
+  return request.post<unknown, SkuPriceSuggestion>(`/product-skus/${skuId}/pricing/suggest`, {
+    targetMarginRate,
   });
 }

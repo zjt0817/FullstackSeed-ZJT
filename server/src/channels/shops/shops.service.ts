@@ -175,6 +175,19 @@ export class ShopsService {
     return { appKey, appSecret, accessToken, region: shop.region };
   }
 
+  /**
+   * 供其他模块（如订单同步）使用：统一处理 mock 分支。
+   *
+   * `resolveCredentials` 严格要求真实 app_key/secret，TEMU_MOCK 模式下直接调它会报
+   * 「缺少 app_key」——同步接口明明配了 mock 却跑不起来。这里把
+   * 「mock 用假凭据、非 mock 用真实凭据」的分支收在一处，避免每个调用方各写一遍。
+   */
+  resolveCallCredentials(shop: Shop): TemuCredentials {
+    return this.mockEnabled()
+      ? this.mockCredentials(shop.region)
+      : this.resolveCredentials(shop);
+  }
+
   private mockCredentials(region: ChannelRegion): TemuCredentials {
     return { appKey: 'mock_app_key', appSecret: 'mock_app_secret', accessToken: 'mock_token', region };
   }

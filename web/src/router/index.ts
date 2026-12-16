@@ -304,6 +304,11 @@ const routes: RouteRecordRaw[] = [
         name: "business-data-product-skus",
         component: () => import("@/views/product-sku/Index.vue"),
         meta: { title: "SKU 库", permission: "ProductSku.read" },
+      },      {
+        path: "business-data/orders",
+        name: "business-data-orders",
+        component: () => import("@/views/order/Index.vue"),
+        meta: { title: "订单", permission: "Sourcing.read" },
       },
       {
         path: "sourcing",

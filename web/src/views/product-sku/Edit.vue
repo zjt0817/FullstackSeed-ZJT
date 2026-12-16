@@ -18,6 +18,7 @@ import {
   type ProductSku,
   type ProductSkuForm,
 } from '@/api/productCatalog';
+import SkuPricingPanel from './SkuPricingPanel.vue';
 
 const props = defineProps<{ row?: ProductSku | null }>();
 const emit = defineEmits<{ success: [] }>();
@@ -244,6 +245,8 @@ async function handleSubmit() {
             </div>
           </div>
         </template>
+        <!-- 价格与毛利：仅编辑已有 SKU 时显示（新建时还没有 skuId，无法关联快照） -->
+        <SkuPricingPanel v-if="props.row?.id" :sku-id="props.row.id" @saved="emit('success')" />
       </Form>
     </div>
   </Dialog>
