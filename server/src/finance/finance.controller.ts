@@ -64,4 +64,17 @@ export class FinanceController {
   inventoryReport() {
     return this.service.inventoryReport();
   }
+
+  @Get('reports/turnover')
+  @RequirePermissions('Sourcing.read')
+  @ApiOperation({ summary: '库存周转与滞销预警：周转评级、滞销占款、积压 SKU' })
+  turnoverReport(
+    @Query('thresholdDays') thresholdDays?: string,
+    @Query('slowOnly') slowOnly?: string,
+  ) {
+    return this.service.turnoverReport({
+      thresholdDays: Number(thresholdDays) || undefined,
+      slowOnly: slowOnly === 'true' || slowOnly === '1',
+    });
+  }
 }

@@ -301,4 +301,56 @@ export class FinanceService {
       };
     });
   }
+
+  /**
+   * 库存周转与滞销预警报表（阶段五补充）。
+   *
+   * 在库存报表基础上派生，不需要新表：
+   * - turnoverDays：在库 / 日均出库（近 30 天），无出库为 null；
+   * - 周转评级：<30 天畅品、30–90 天正常、>90 天积压、null 无动销；
+   * - 滞销：近 30 天零出库且仍有在库，占用资金 = 在库 × 采购价。
+   *
+   * 按占用资金倒序，让「压了最多钱的死库存」排在最前。
+   * `thresholdDays` 可调（默认 90）：超过视为积压。
+   */
+  async turnoverReport(options: { thresholdDays?: number; slowOnly?: boolean } = {}) {
+    const threshold = Math.max(Number(options.thresholdDays) || 90, 1);
+    // 复用库存报表的聚合口径
+    const base = await this.inventoryReport();
+
+    const classify = (turnoverDays: number | null): string => {
+      if (turnoverDays === null) return '无动销';
+      if (turnoverDays < 30) return '畅品';
+      if (turnoverDays <= threshold) return '正常';
+      return '积压';
+    };
+
+    const rows = base.map((row) => ({
+      ...row,
+      turnoverLevel: classify(row.turnoverDays),
+      slowMoving: row.outQty30 === 0 && Number(row.onHand) > 0,
+    }));
+
+    const slow = rows.filter((r) => r.slowMoving);
+    const stockValue = Math.round(rows.reduce((s, r) => s + r.stockValue, 0) * 100) / 100;
+    const slowStockValue = Math.round(slow.reduce((s, r) => s + r.stockValue, 0) * 100) / 100;
+    const totals = {
+      skuCount: rows.length,
+      stockValue,
+      slowSkuCount: slow.length,
+      // 滞销占款：滞销 SKU 的库存价值合计
+      slowStockValue,
+      backlogSkuCount: rows.filter((r) => r.turnoverLevel === '积压').length,
+      slowValueRatio:
+        stockValue > 0
+          ? Math.round((slowStockValue / stockValue) * 10000) / 10000
+          : 0,
+    };
+
+    return {
+      rows: options.slowOnly ? slow : rows,
+      totals,
+      thresholdDays: threshold,
+    };
+  }
 }

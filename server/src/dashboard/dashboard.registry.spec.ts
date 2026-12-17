@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { validate } from 'class-validator';
+import { SaveDashboardDto } from './dto/dashboard.dto';
 import {
   DASHBOARD_LINKS,
   DASHBOARD_WIDGETS,
@@ -47,14 +49,26 @@ describe('dashboard registry boundary', () => {
     expect(canViewWidget(user(['Menu.read']), definition)).toBe(false);
     expect(canViewWidget(user(['LogRecord.read']), definition)).toBe(true);
   });
+  it('keeps the save-DTO array limit in sync with the registry widget count', async () => {
+    const dto = new SaveDashboardDto();
+    dto.revision = 0;
+    dto.widgets = defaultWidgets();
+    const errors = await validate(dto);
+    expect(errors).toEqual([]);
+  });
   it('accepts every built-in widget and does not share mutable defaults', () => {
     const first = defaultWidgets();
     expect(validateWidgets(first)).toEqual(first);
-    expect(first).toHaveLength(12);
+    expect(first).toHaveLength(14);
     expect(
       first
         .filter((widget) =>
-          ['generation.health', 'creation.recent'].includes(widget.widgetKey),
+          [
+            'generation.health',
+            'creation.recent',
+            'erp.overview',
+            'erp.lowStock',
+          ].includes(widget.widgetKey),
         )
         .every((widget) => widget.enabled === false),
     ).toBe(true);
@@ -92,6 +106,20 @@ describe('dashboard registry boundary', () => {
         { ...widgets[3], params: { ...widgets[3].params, limit: 500 } },
       ]),
     ).toThrow();
+  });
+  it('exposes ERP widgets and quick links to operators with Sourcing access', () => {
+    for (const key of ['erp.overview', 'erp.lowStock']) {
+      const definition = DASHBOARD_WIDGETS.find((w) => w.key === key)!;
+      expect(definition).toBeDefined();
+      expect(canViewWidget(user([]), definition)).toBe(false);
+      expect(canViewWidget(user(['Sourcing.read']), definition)).toBe(true);
+    }
+    const erpLinks = DASHBOARD_LINKS.filter((x) => x.key.startsWith('erp'));
+    expect(erpLinks.map((x) => x.path)).toEqual([
+      '/business-data/orders',
+      '/business-data/inventory',
+      '/business-data/reports',
+    ]);
   });
   it('requires both product and SKU access, not merely one', () => {
     const definition = DASHBOARD_WIDGETS.find(

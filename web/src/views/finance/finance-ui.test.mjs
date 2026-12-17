@@ -15,13 +15,30 @@ test('财务流水页：类型筛选 + 手工登记收付款', () => {
   assert.match(list, /actual/);
 });
 
-test('财务报表页有三个 tab：毛利 / 对账 / 库存', () => {
+test('财务报表页有四个 tab：毛利 / 对账 / 库存 / 周转滞销', () => {
   assert.match(reports, /毛利报表/);
   assert.match(reports, /对账报表/);
   assert.match(reports, /库存报表/);
+  assert.match(reports, /周转 \/ 滞销/);
   assert.match(reports, /getProfitReport/);
   assert.match(reports, /getReconciliationReport/);
   assert.match(reports, /getInventoryReport/);
+  assert.match(reports, /getTurnoverReport/);
+});
+
+test('周转滞销 tab 可配置积压阈值并只看滞销', () => {
+  assert.match(reports, /thresholdDays/);
+  assert.match(reports, /slowOnly/);
+  assert.match(reports, /积压阈值/);
+  assert.match(reports, /只看滞销/);
+});
+
+test('周转滞销展示周转评级、滞销占款与占比', () => {
+  assert.match(reports, /turnoverLevel/);
+  assert.match(reports, /slowMoving/);
+  assert.match(reports, /slowStockValue/);
+  assert.match(reports, /slowValueRatio/);
+  assert.match(reports, /backlogSkuCount/);
 });
 
 test('对账报表展示应收余额与应付余额', () => {

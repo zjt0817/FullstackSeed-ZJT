@@ -12,7 +12,8 @@ import {
 
 export class SaveDashboardDto {
   @IsInt() @Min(0) revision: number;
-  @IsArray() @ArrayMaxSize(12) widgets: unknown[];
+  // 与 dashboard.registry 的 validateWidgets 上限保持一致（含两个 ERP 板块）。
+  @IsArray() @ArrayMaxSize(14) widgets: unknown[];
 }
 export class QueryDashboardDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([7, 30]) days?: number;

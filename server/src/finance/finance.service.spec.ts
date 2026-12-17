@@ -160,6 +160,71 @@ describe('FinanceService 纯逻辑', () => {
     });
   });
 
+  describe('turnoverReport', () => {
+    const baseRows = [
+      {
+        skuCode: 'FAST', onHand: 30, reserved: 0, inTransit: 0, available: 30,
+        safetyStock: 5, costPrice: 10, stockValue: 300, outQty30: 60, turnoverDays: 15,
+      },
+      {
+        skuCode: 'SLOW', onHand: 100, reserved: 0, inTransit: 0, available: 100,
+        safetyStock: 0, costPrice: 20, stockValue: 2000, outQty30: 0, turnoverDays: null,
+      },
+      {
+        skuCode: 'BACKLOG', onHand: 50, reserved: 0, inTransit: 0, available: 50,
+        safetyStock: 0, costPrice: 5, stockValue: 250, outQty30: 5, turnoverDays: 300,
+      },
+    ];
+
+    function serviceWithRows() {
+      const { service } = makeService();
+      jest.spyOn(service, 'inventoryReport').mockResolvedValue(baseRows as never);
+      return service;
+    }
+
+    it('周转评级：畅品/无动销/积压按阈值划分', async () => {
+      const result = await serviceWithRows().turnoverReport({ thresholdDays: 90 });
+      const levels = Object.fromEntries(
+        result.rows.map((r) => [r.skuCode, r.turnoverLevel]),
+      );
+      expect(levels).toEqual({
+        FAST: '畅品',
+        SLOW: '无动销',
+        BACKLOG: '积压',
+      });
+    });
+
+    it('滞销判定：30 天零出库且在库 > 0', async () => {
+      const result = await serviceWithRows().turnoverReport({});
+      const slowCodes = result.rows.filter((r) => r.slowMoving).map((r) => r.skuCode);
+      expect(slowCodes).toEqual(['SLOW']);
+    });
+
+    it('滞销占款与占比按库存价值算，占款最多的是滞销 SKU', async () => {
+      const result = await serviceWithRows().turnoverReport({});
+      // 总价值 300+2000+250 = 2550；滞销 2000；占比 ≈ 0.7843
+      expect(result.totals.stockValue).toBe(2550);
+      expect(result.totals.slowStockValue).toBe(2000);
+      expect(result.totals.slowSkuCount).toBe(1);
+      expect(result.totals.slowValueRatio).toBe(0.7843);
+      expect(result.totals.backlogSkuCount).toBe(1);
+    });
+
+    it('slowOnly 只返回滞销行', async () => {
+      const result = await serviceWithRows().turnoverReport({ slowOnly: true });
+      expect(result.rows.map((r) => r.skuCode)).toEqual(['SLOW']);
+    });
+
+    it('空库不产生 NaN', async () => {
+      const { service } = makeService();
+      jest.spyOn(service, 'inventoryReport').mockResolvedValue([] as never);
+      const result = await service.turnoverReport({});
+      expect(result.totals.stockValue).toBe(0);
+      expect(result.totals.slowValueRatio).toBe(0);
+      expect(Number.isFinite(result.totals.slowValueRatio)).toBe(true);
+    });
+  });
+
   describe('毛利公式', () => {
     it('毛利 = 收入 − 成本，毛利率 = 毛利 / 收入', () => {
       const revenue = 177.83;

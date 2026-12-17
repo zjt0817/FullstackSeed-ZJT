@@ -5,16 +5,18 @@ import {
   getInventoryReport,
   getProfitReport,
   getReconciliationReport,
+  getTurnoverReport,
   type InventoryReportRow,
   type ProfitReport,
   type ReconciliationReport,
+  type TurnoverReport,
 } from '@/api/finance';
 
 /**
- * 财务报表页（ERP 阶段五）：毛利 / 对账 / 库存三张表。
+ * 财务报表页（ERP 阶段五）：毛利 / 对账 / 库存 / 周转滞销四张表。
  *
- * 三张表都是只读的聚合视图，不改业务数据 —— 所以放一个页面用 tab 切换，
- * 不拆成三个菜单。
+ * 四张表都是只读的聚合视图，不改业务数据 —— 所以放一个页面用 tab 切换，
+ * 不拆成四个菜单。
  */
 const activeTab = ref('profit');
 const loading = ref(false);
@@ -22,6 +24,9 @@ const loading = ref(false);
 const profit = ref<ProfitReport | null>(null);
 const reconciliation = ref<ReconciliationReport | null>(null);
 const inventory = ref<InventoryReportRow[]>([]);
+const turnover = ref<TurnoverReport | null>(null);
+const slowOnly = ref(false);
+const thresholdDays = ref(90);
 const dateRange = ref<[string, string] | null>(null);
 
 async function loadProfit() {
@@ -40,10 +45,22 @@ async function loadInventory() {
   inventory.value = (await getInventoryReport()) ?? [];
 }
 
+async function loadTurnover() {
+  turnover.value = await getTurnoverReport({
+    thresholdDays: thresholdDays.value,
+    slowOnly: slowOnly.value,
+  });
+}
+
 async function loadAll() {
   loading.value = true;
   try {
-    await Promise.all([loadProfit(), loadReconciliation(), loadInventory()]);
+    await Promise.all([
+      loadProfit(),
+      loadReconciliation(),
+      loadInventory(),
+      loadTurnover(),
+    ]);
   } finally {
     loading.value = false;
   }
@@ -59,6 +76,7 @@ onMounted(() => void loadAll());
         <el-tab-pane label="毛利报表" name="profit" />
         <el-tab-pane label="对账报表" name="reconciliation" />
         <el-tab-pane label="库存报表" name="inventory" />
+        <el-tab-pane label="周转 / 滞销" name="turnover" />
       </el-tabs>
       <div class="rep-toolbar__actions">
         <template v-if="activeTab === 'profit'">
@@ -71,6 +89,12 @@ onMounted(() => void loadAll());
             end-placeholder="结束日期"
             @change="loadProfit"
           />
+        </template>
+        <template v-if="activeTab === 'turnover'">
+          <span class="rep-toolbar__label">积压阈值</span>
+          <el-input-number v-model="thresholdDays" :min="1" size="small" style="width: 110px" />
+          <span class="rep-toolbar__label">天</span>
+          <el-checkbox v-model="slowOnly" size="small" @change="loadTurnover">只看滞销</el-checkbox>
         </template>
         <el-button size="small" @click="loadAll">刷新</el-button>
       </div>
@@ -140,7 +164,7 @@ onMounted(() => void loadAll());
       </template>
 
       <!-- 库存报表 -->
-      <template v-else>
+      <template v-else-if="activeTab === 'inventory'">
         <el-table :data="inventory" size="small" empty-text="还没有库存数据">
           <el-table-column prop="skuCode" label="SKU 编码" min-width="170" />
           <el-table-column prop="onHand" label="在库" width="80" />
@@ -158,6 +182,63 @@ onMounted(() => void loadAll());
             <template #default="{ row }">{{ row.turnoverDays ?? '—' }}</template>
           </el-table-column>
         </el-table>
+      </template>
+
+      <!-- 周转 / 滞销 -->
+      <template v-else>
+        <div v-if="turnover" class="rep-summary">
+          <div class="rep-summary__item">
+            <span>SKU 数</span><b>{{ turnover.totals.skuCount }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>库存总值</span><b>¥{{ turnover.totals.stockValue.toFixed(2) }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>滞销 SKU</span>
+            <b class="is-warn">{{ turnover.totals.slowSkuCount }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>滞销占款</span>
+            <b class="is-warn">¥{{ turnover.totals.slowStockValue.toFixed(2) }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>滞销占比</span>
+            <b class="is-warn">{{ (turnover.totals.slowValueRatio * 100).toFixed(2) }}%</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>积压 SKU</span><b class="is-warn">{{ turnover.totals.backlogSkuCount }}</b>
+          </div>
+        </div>
+        <el-table :data="turnover?.rows ?? []" size="small" empty-text="还没有库存数据">
+          <el-table-column prop="skuCode" label="SKU 编码" min-width="160" />
+          <el-table-column label="周转评级" width="110">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.turnoverLevel === '畅品' ? 'success' : row.turnoverLevel === '积压' || row.turnoverLevel === '无动销' ? 'danger' : 'info'"
+              >{{ row.turnoverLevel }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="onHand" label="在库" width="80" />
+          <el-table-column prop="outQty30" label="30天出库" width="100" />
+          <el-table-column label="周转天数" width="100">
+            <template #default="{ row }">{{ row.turnoverDays ?? '—' }}</template>
+          </el-table-column>
+          <el-table-column label="库存价值" width="120">
+            <template #default="{ row }">¥{{ Number(row.stockValue).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column label="滞销占款" width="120">
+            <template #default="{ row }">
+              <span :class="{ 'is-warn': row.slowMoving }">
+                {{ row.slowMoving ? '¥' + Number(row.stockValue).toFixed(2) : '—' }}
+              </span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="rep-note">
+          周转天数 = 在库 ÷ 近 30 天日均出库；超过 {{ thresholdDays }} 天记为积压。
+          滞销 = 近 30 天零出库且仍有在库，按占款从高到低排列。
+        </p>
       </template>
     </div>
   </PageContainer>
@@ -224,5 +305,18 @@ onMounted(() => void loadAll());
 }
 .is-loss {
   color: var(--el-color-danger);
+}
+.is-warn {
+  color: var(--el-color-warning);
+}
+.rep-toolbar__label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.rep-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--el-text-color-secondary);
 }
 </style>

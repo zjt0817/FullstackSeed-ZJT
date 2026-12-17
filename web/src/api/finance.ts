@@ -79,3 +79,26 @@ export function getReconciliationReport() {
 export function getInventoryReport() {
   return request.get<unknown, InventoryReportRow[]>('/finance/reports/inventory');
 }
+
+export interface TurnoverReportRow extends InventoryReportRow {
+  /** 畅品 / 正常 / 积压 / 无动销 */
+  turnoverLevel: string;
+  slowMoving: boolean;
+}
+
+export interface TurnoverReport {
+  rows: TurnoverReportRow[];
+  totals: {
+    skuCount: number;
+    stockValue: number;
+    slowSkuCount: number;
+    slowStockValue: number;
+    backlogSkuCount: number;
+    slowValueRatio: number;
+  };
+  thresholdDays: number;
+}
+
+export function getTurnoverReport(params: { thresholdDays?: number; slowOnly?: boolean } = {}) {
+  return request.get<unknown, TurnoverReport>('/finance/reports/turnover', { params });
+}

@@ -357,8 +357,44 @@ export function previewWidget(widget: WidgetConfig): DashboardWidget {
             title: 'ComfyUI 工作流管理',
             detail: '进入模块',
           },
+          { id: 'erpOrders', title: '订单', detail: '进入模块' },
+          { id: 'erpInventory', title: '库存', detail: '进入模块' },
+          { id: 'erpReports', title: '财务报表', detail: '进入模块' },
         ].filter((x) => (widget.params.links as string[]).includes(x.id)),
       };
+      break;
+    case 'erp.overview':
+      data = {
+        metrics: [
+          { key: 'erpOrders', label: '订单数', value: 48, unit: '单' },
+          { key: 'erpRevenue', label: '营收', value: 6240.5, unit: '元' },
+          { key: 'erpProfit', label: '毛利', value: 1872.3, unit: '元' },
+          { key: 'erpReceivable', label: '应收余额', value: 930, unit: '元' },
+          { key: 'erpPayable', label: '应付余额', value: 1200, unit: '元' },
+          { key: 'erpLowStock', label: '低库存 SKU', value: 3, unit: '个' },
+        ],
+        note: '示意数据：营收与毛利不含已取消订单。',
+      };
+      break;
+    case 'erp.lowStock':
+      data = {
+        items: [
+          {
+            id: 'SKU-001',
+            title: 'SKU-001',
+            detail: '可用 4 / 安全线 20',
+            path: '/business-data/inventory',
+          },
+          {
+            id: 'SKU-002',
+            title: 'SKU-002',
+            detail: '可用 0 / 安全线 10',
+            path: '/business-data/inventory',
+          },
+        ].slice(0, Number(widget.params.limit ?? 8)),
+        note: '示意数据：按缺口大小排序。',
+      };
+      break;
   }
   return { ...widget, status: 'ready', data };
 }

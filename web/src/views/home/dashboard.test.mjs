@@ -155,6 +155,9 @@ test('every selectable quick action has a preview without navigating', () => {
     'comfyCreate',
     'comfyMaterials',
     'comfyTasks',
+    'erpOrders',
+    'erpInventory',
+    'erpReports',
   ];
   for (const key of keys) {
     const items = previewWidget(widget('quick.actions', { links: [key] })).data
@@ -164,6 +167,24 @@ test('every selectable quick action has a preview without navigating', () => {
     assert.equal(items[0].path, undefined);
   }
 });
+test('ERP widgets have previews with the expected metrics and low-stock list', () => {
+  const overview = previewWidget(widget('erp.overview', {})).data;
+  assert.deepEqual(
+    overview.metrics.map((m) => m.key),
+    [
+      'erpOrders',
+      'erpRevenue',
+      'erpProfit',
+      'erpReceivable',
+      'erpPayable',
+      'erpLowStock',
+    ],
+  );
+  const low = previewWidget(widget('erp.lowStock', { limit: 5 })).data;
+  assert.equal(low.items.length, 2);
+  assert.equal(low.items[0].detail.includes('安全线'), true);
+});
+
 test('backend and frontend dashboard contracts stay aligned', async () => {
   const backend = await readFile(
     new URL(

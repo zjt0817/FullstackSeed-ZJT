@@ -15,6 +15,10 @@ import { AiMaterial } from '../ai-materials/entities/ai-material.entity';
 import { MaterialGenerationTask } from '../ai-materials/entities/material-generation-task.entity';
 import { ComfyTask } from '../comfyui/entities/comfy-task.entity';
 import { ComfyMaterial } from '../comfyui/entities/comfy-material.entity';
+import { SalesOrder } from '../order/entities/sales-order.entity';
+import { SalesOrderItem } from '../order/entities/sales-order-item.entity';
+import { SkuInventory } from '../inventory/entities/sku-inventory.entity';
+import { FinanceEntry } from '../finance/entities/finance-entry.entity';
 import { DashboardConfigService } from './dashboard-config.service';
 import {
   DASHBOARD_LINKS,
@@ -201,6 +205,12 @@ export class DashboardService {
             break;
           case 'activity.recent':
             data = await this.activities(user, listLimit(w.params.limit));
+            break;
+          case 'erp.overview':
+            data = await this.erpOverview();
+            break;
+          case 'erp.lowStock':
+            data = await this.erpLowStock(listLimit(w.params.limit));
             break;
           default:
             data = {
@@ -1212,6 +1222,132 @@ export class DashboardService {
         path: '/system-config/log-record',
       })),
       note: '仅显示可访问业务模块的操作元信息。',
+    };
+  }
+
+  /**
+   * 首页经营概览（ERP）。
+   *
+   * 全部是只读聚合：
+   * - 销售订单数、营收 = Σ totalAmount（不含已取消）；
+   * - 毛利 = Σ((unitPrice − costPriceSnapshot) × qty)，用下单时冻结的成本快照；
+   * - 应收账款余额、应付账款余额（来自财务流水）；
+   * - 低库存 SKU 数（可用量 < 安全库存线）。
+   *
+   * 金额保留两位；每一项都带 path，点击直达对应报表/页面。
+   */
+  private async erpOverview(): Promise<WidgetData> {
+    const metrics: DashboardMetric[] = [];
+
+    const orderRow = await this.query(SalesOrder)
+      .select('COUNT(*)', 'orders')
+      .addSelect("COALESCE(SUM(CASE WHEN status != 'cancelled' THEN totalAmount ELSE 0 END), 0)", 'revenue')
+      .getRawOne<{ orders: string; revenue: string }>();
+    metrics.push({
+      key: 'erpOrders',
+      label: '订单数',
+      value: n(orderRow?.orders),
+      unit: '单',
+      path: '/business-data/orders',
+    });
+    metrics.push({
+      key: 'erpRevenue',
+      label: '营收',
+      value: Math.round(n(orderRow?.revenue) * 100) / 100,
+      unit: '元',
+      path: '/business-data/reports',
+    });
+
+    // 毛利：用下单时冻结的成本快照，不随当前采购价变化
+    const profitRow = await this.query(SalesOrderItem)
+      .innerJoin(SalesOrder, 'o', 'o.id = r.orderId AND o.status != :cancelled', {
+        cancelled: 'cancelled',
+      })
+      .select(
+        'COALESCE(SUM((r.unitPrice - r.costPriceSnapshot) * r.quantity), 0)',
+        'profit',
+      )
+      .getRawOne<{ profit: string }>();
+    metrics.push({
+      key: 'erpProfit',
+      label: '毛利',
+      value: Math.round(n(profitRow?.profit) * 100) / 100,
+      unit: '元',
+      path: '/business-data/reports',
+    });
+
+    // 财务余额：应收 − 实收、应付 − 实付
+    const financeRows = await this.db
+      .getRepository(FinanceEntry)
+      .createQueryBuilder('f')
+      .select('f.entryType', 'entryType')
+      .addSelect('COALESCE(SUM(f.amount), 0)', 'amount')
+      .groupBy('f.entryType')
+      .getRawMany<{ entryType: string; amount: string }>();
+    const byType = new Map(financeRows.map((r) => [r.entryType, n(r.amount)]));
+    let received = 0;
+    let paid = 0;
+    const actuals = await this.db
+      .getRepository(FinanceEntry)
+      .createQueryBuilder('f')
+      .select(['f.amount', 'f.remark'])
+      .where("f.entryType = 'actual'")
+      .getMany();
+    for (const row of actuals) {
+      if (row.remark.includes('收款')) received += n(row.amount);
+      else if (row.remark.includes('付款')) paid += n(row.amount);
+    }
+    metrics.push({
+      key: 'erpReceivable',
+      label: '应收余额',
+      value: Math.round((n(byType.get('receivable')) - received) * 100) / 100,
+      unit: '元',
+      path: '/business-data/finance',
+    });
+    metrics.push({
+      key: 'erpPayable',
+      label: '应付余额',
+      value: Math.round((n(byType.get('payable')) - paid) * 100) / 100,
+      unit: '元',
+      path: '/business-data/finance',
+    });
+
+    // 低库存：可用量 = onHand − reserved < safetyStock（且 safetyStock > 0）
+    const lowStock = await this.query(SkuInventory)
+      .where('r.safetyStock > 0')
+      .andWhere('(r.onHand - r.reserved) < r.safetyStock')
+      .getCount();
+    metrics.push({
+      key: 'erpLowStock',
+      label: '低库存 SKU',
+      value: lowStock,
+      unit: '个',
+      path: '/business-data/inventory',
+    });
+
+    return {
+      metrics,
+      note: '营收与毛利不含已取消订单；成本取下单时冻结的采购价。',
+    };
+  }
+
+  /** 首页库存预警列表：低于安全库存线的 SKU。 */
+  private async erpLowStock(limit: number): Promise<WidgetData> {
+    const rows = await this.query(SkuInventory)
+      .select(['r.skuCode', 'r.onHand', 'r.reserved', 'r.safetyStock'])
+      .where('r.safetyStock > 0')
+      .andWhere('(r.onHand - r.reserved) < r.safetyStock')
+      .orderBy('(r.safetyStock - (r.onHand - r.reserved))', 'DESC')
+      .take(limit)
+      .getMany();
+    return {
+      items: rows.map((r) => ({
+        id: r.skuCode,
+        title: r.skuCode,
+        detail: `可用 ${Math.max(r.onHand - r.reserved, 0)} / 安全线 ${r.safetyStock}`,
+        path: '/business-data/inventory',
+      })),
+      note: rows.length ? '按缺口大小排序，点击前往库存页处理。' : '当前没有低库存 SKU。',
     };
   }
 }

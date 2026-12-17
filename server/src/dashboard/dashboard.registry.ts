@@ -46,6 +46,8 @@ const corePermissions = [
   'AiMaterial.read',
   'ComfyTask.read',
 ];
+/** ERP 经营数据：订单、库存与财务共用 Sourcing 权限组。 */
+const erpPermissions = ['Sourcing.read'];
 export const DASHBOARD_LINKS = [
   {
     key: 'agent',
@@ -119,6 +121,24 @@ export const DASHBOARD_LINKS = [
     label: 'ComfyUI 工作流管理',
     path: '/comfyui/workflows',
     permission: 'ComfyWorkflow.read',
+  },
+  {
+    key: 'erpOrders',
+    label: '订单',
+    path: '/business-data/orders',
+    permission: 'Sourcing.read',
+  },
+  {
+    key: 'erpInventory',
+    label: '库存',
+    path: '/business-data/inventory',
+    permission: 'Sourcing.read',
+  },
+  {
+    key: 'erpReports',
+    label: '财务报表',
+    path: '/business-data/reports',
+    permission: 'Sourcing.read',
   },
 ];
 const metricOptions = [
@@ -418,6 +438,31 @@ export const DASHBOARD_WIDGETS: WidgetDefinition[] = [
       },
     ],
   },
+  {
+    key: 'erp.overview',
+    name: '经营概览',
+    description: '营收、毛利、订单、库存预警与对账余额',
+    category: 'metric',
+    permissionCodes: erpPermissions,
+    allowedSpans: [6, 8, 12],
+    defaultSpan: 8,
+    // 默认关闭：保留老用户既有首页布局；新用户在首页配置里可自行开启。
+    defaultEnabled: false,
+    schemaVersion: 1,
+    parameters: [],
+  },
+  {
+    key: 'erp.lowStock',
+    name: '库存预警',
+    description: '低于安全库存线的 SKU 列表',
+    category: 'list',
+    permissionCodes: erpPermissions,
+    allowedSpans: [4, 6, 8, 12],
+    defaultSpan: 6,
+    defaultEnabled: false,
+    schemaVersion: 1,
+    parameters: [listLimit],
+  },
 ];
 export function allowed(user: AuthUser, code: string) {
   return user.isAdmin || user.permissions.includes(code);
@@ -445,8 +490,8 @@ export function validateWidgets(input: unknown): WidgetConfig[] {
   const fail = (message: string): never => {
     throw new BadRequestException(message);
   };
-  if (!Array.isArray(input) || !input.length || input.length > 12)
-    return fail('请配置 1～12 个板块');
+  if (!Array.isArray(input) || !input.length || input.length > 14)
+    return fail('请配置 1～14 个板块');
   const seen = new Set<string>();
   const ids = new Set<string>();
   const result = input.map((raw: unknown): WidgetConfig => {
