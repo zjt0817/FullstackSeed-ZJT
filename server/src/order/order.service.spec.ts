@@ -16,6 +16,7 @@ describe('OrderService 纯逻辑', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
   it('Temu 金额单位是分，换算成元保留两位', () => {

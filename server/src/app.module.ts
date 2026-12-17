@@ -40,6 +40,7 @@ import { ProductCatalogModule } from './product-catalog/product-catalog.module';
 import { OrderModule } from './order/order.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { PurchaseModule } from './purchase/purchase.module';
+import { FinanceModule } from './finance/finance.module';
 import { AiWorkflowsModule } from './ai-workflows/ai-workflows.module';
 import { AgentAppsModule } from './agent-apps/agent-apps.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -214,6 +215,7 @@ import { RuntimeModule } from './common/runtime/runtime.module';
     OrderModule,
     InventoryModule,
     PurchaseModule,
+    FinanceModule,
     AiCommandDefinitionsModule,
     KnowledgeChunkConfigsModule,
     VectorConfigsModule,

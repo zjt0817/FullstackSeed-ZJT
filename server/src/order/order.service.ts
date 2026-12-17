@@ -9,6 +9,7 @@ import { ShopsService } from '../channels/shops/shops.service';
 import { TemuClientService } from '../channels/temu/temu-client.service';
 import { TEMU_METHODS } from '../channels/temu/temu-endpoints';
 import { InventoryService } from '../inventory/inventory.service';
+import { FinanceService } from '../finance/finance.service';
 
 /**
  * 订单接入（ERP 阶段二）+ 库存联动（阶段三）。
@@ -40,6 +41,7 @@ export class OrderService {
     private readonly shopsService: ShopsService,
     private readonly temu: TemuClientService,
     private readonly inventoryService: InventoryService,
+    private readonly financeService: FinanceService,
   ) {}
 
   /**
@@ -210,6 +212,18 @@ export class OrderService {
     // 库存联动放在订单事务之外：库存不足不应该把订单回滚掉（订单是平台推来的事实，
     // 不能因为本地没库存就不记这笔账），失败只记日志并留待人工处理。
     await this.syncInventoryForOrder(outcome.orderId, status);
+
+    // 应收记账（幂等：同一订单号只记一次，重复同步只更新金额）
+    try {
+      const saved = await this.orderRepository.findOne({ where: { id: outcome.orderId } });
+      if (saved) await this.financeService.recordOrderReceivable(saved);
+    } catch (error) {
+      this.logger.warn(
+        `订单 ${platformOrderId} 应收记账失败：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
     return outcome.kind;
   }
 

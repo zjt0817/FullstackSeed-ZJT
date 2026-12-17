@@ -8,12 +8,14 @@ import { ProductSku } from '../product-catalog/entities/product-sku.entity';
 import { Shop } from '../channels/shops/entities/shop.entity';
 import { ChannelsModule } from '../channels/channels.module';
 import { InventoryModule } from '../inventory/inventory.module';
+import { FinanceModule } from '../finance/finance.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([SalesOrder, SalesOrderItem, ProductSku, Shop]),
     ChannelsModule,
     InventoryModule,
+    FinanceModule,
   ],
   controllers: [OrderController],
   providers: [OrderService],

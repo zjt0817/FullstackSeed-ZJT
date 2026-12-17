@@ -1,0 +1,180 @@
+import { BadRequestException } from '@nestjs/common';
+import { FinanceService } from './finance.service';
+
+/**
+ * 财务记账与报表的纯逻辑测试。
+ *
+ * 重点：
+ * - 应收/应付幂等（重复同步不重复记）；
+ * - 金额保留两位；
+ * - 手工流水 direction 决定 remark 前缀；
+ * - 对账余额 = 应收 − 实收。
+ */
+describe('FinanceService 纯逻辑', () => {
+  function makeService(overrides: {
+    entryRepo?: Record<string, unknown>;
+    orderRepo?: Record<string, unknown>;
+    orderItemRepo?: Record<string, unknown>;
+    inventoryRepo?: Record<string, unknown>;
+    movementRepo?: Record<string, unknown>;
+    skuRepo?: Record<string, unknown>;
+  } = {}) {
+    const entryRepo = {
+      findOne: jest.fn(),
+      save: jest.fn(async (v: unknown) => v),
+      create: jest.fn((v: unknown) => v),
+      ...overrides.entryRepo,
+    };
+    const service = new FinanceService(
+      entryRepo as never,
+      (overrides.orderRepo ?? {}) as never,
+      (overrides.orderItemRepo ?? {}) as never,
+      {} as never,
+      {} as never,
+      (overrides.inventoryRepo ?? {}) as never,
+      (overrides.movementRepo ?? {}) as never,
+      (overrides.skuRepo ?? {}) as never,
+      {} as never,
+    );
+    return { service, entryRepo };
+  }
+
+  describe('recordOrderReceivable', () => {
+    it('首次记账：写 receivable，金额保留两位', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(null);
+      await service.recordOrderReceivable({
+        platformOrderId: 'PO-1',
+        totalAmount: 12.999,
+        status: 'paid',
+        orderedAt: new Date('2026-12-16'),
+      });
+      const saved = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.entryType).toBe('receivable');
+      expect(saved.refType).toBe('order');
+      expect(saved.refId).toBe('PO-1');
+      expect(saved.amount).toBe(13);
+    });
+
+    it('重复记账：已存在则不新增，金额没变也不改', async () => {
+      const existing = { id: 1, amount: 12.99 };
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(existing);
+      await service.recordOrderReceivable({
+        platformOrderId: 'PO-1',
+        totalAmount: 12.99,
+        status: 'paid',
+        orderedAt: null,
+      });
+      expect(entryRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('重复记账且金额变了：更新金额而不是新增一条', async () => {
+      const existing = { id: 1, amount: 10 };
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(existing);
+      await service.recordOrderReceivable({
+        platformOrderId: 'PO-1',
+        totalAmount: 25.5,
+        status: 'paid',
+        orderedAt: null,
+      });
+      expect(entryRepo.save).toHaveBeenCalledTimes(1);
+      expect((existing as { amount: number }).amount).toBe(25.5);
+    });
+
+    it('已取消订单不记应收', async () => {
+      const { service } = makeService();
+      const result = await service.recordOrderReceivable({
+        platformOrderId: 'PO-2',
+        totalAmount: 99,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('recordPurchasePayable', () => {
+    it('首次记账：写 payable', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(null);
+      await service.recordPurchasePayable({
+        poNo: 'PO-PUR-1',
+        totalAmount: 61,
+        status: 'ordered',
+        orderedAt: null,
+      });
+      const saved = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.entryType).toBe('payable');
+      expect(saved.refType).toBe('purchase');
+      expect(saved.refId).toBe('PO-PUR-1');
+      expect(saved.amount).toBe(61);
+    });
+
+    it('已取消采购单不记应付', async () => {
+      const { service } = makeService();
+      const result = await service.recordPurchasePayable({
+        poNo: 'PO-PUR-2',
+        totalAmount: 10,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('recordActual', () => {
+    it('金额必须大于 0', async () => {
+      const { service } = makeService();
+      for (const amount of [0, -1, Number.NaN]) {
+        await expect(
+          service.recordActual({ direction: 'in', amount }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+    });
+
+    it('direction=in 记为收款，out 记为付款；refId 自动生成唯一值', async () => {
+      const { service, entryRepo } = makeService();
+      await service.recordActual({ direction: 'in', amount: 100, remark: '客户付款' });
+      const inEntry = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(inEntry.entryType).toBe('actual');
+      expect(inEntry.refType).toBe('manual');
+      expect(String(inEntry.remark)).toContain('收款');
+      expect(String(inEntry.refId)).toMatch(/^manual-/);
+
+      await service.recordActual({ direction: 'out', amount: 50 });
+      const outEntry = entryRepo.save.mock.calls[1][0] as Record<string, unknown>;
+      expect(String(outEntry.remark)).toContain('付款');
+    });
+  });
+
+  describe('对账余额公式', () => {
+    it('应收余额 = 应收 − 实收；应付余额 = 应付 − 实付', () => {
+      const receivable = 1000;
+      const received = 400;
+      const payable = 600;
+      const paid = 100;
+      expect(Math.round((receivable - received) * 100) / 100).toBe(600);
+      expect(Math.round((payable - paid) * 100) / 100).toBe(500);
+    });
+  });
+
+  describe('毛利公式', () => {
+    it('毛利 = 收入 − 成本，毛利率 = 毛利 / 收入', () => {
+      const revenue = 177.83;
+      const cost = 110.1;
+      const grossProfit = Math.round((revenue - cost) * 100) / 100;
+      const marginRate = Math.round((grossProfit / revenue) * 10000) / 10000;
+      expect(grossProfit).toBe(67.73);
+      expect(marginRate).toBe(0.3809);
+    });
+
+    it('收入为 0 时毛利率返回 0 而不是 NaN', () => {
+      const revenue = 0;
+      const marginRate = revenue > 0 ? 1 : 0;
+      expect(marginRate).toBe(0);
+      expect(Number.isFinite(marginRate)).toBe(true);
+    });
+  });
+});

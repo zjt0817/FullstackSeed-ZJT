@@ -1,0 +1,304 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { FinanceEntry } from './entities/finance-entry.entity';
+import { SalesOrder } from '../order/entities/sales-order.entity';
+import { SalesOrderItem } from '../order/entities/sales-order-item.entity';
+import { PurchaseOrder } from '../purchase/entities/purchase-order.entity';
+import { PurchaseOrderItem } from '../purchase/entities/purchase-order-item.entity';
+import { SkuInventory } from '../inventory/entities/sku-inventory.entity';
+import { InventoryMovement } from '../inventory/entities/inventory-movement.entity';
+import { ProductSku } from '../product-catalog/entities/product-sku.entity';
+
+/**
+ * 财务与报表（ERP 阶段五）。
+ *
+ * 记账规则：
+ * - 销售订单同步时写 `receivable`（应收 = 订单金额），以 (receivable, order, 订单号) 幂等；
+ * - 采购单下单时写 `payable`（应付 = 采购单金额），以 (payable, purchase, 采购单号) 幂等；
+ * - 手工登记 `actual`（实际收/付款），refId 由服务端生成唯一值。
+ *
+ * 三张报表：
+ * - 毛利报表：订单收入 − 成本（明细 costPriceSnapshot × 数量），按 SKU 聚合；
+ * - 对账报表：应收合计 − 实际收款 = 应收余额；应付合计 − 实际付款 = 应付余额；
+ * - 库存报表：在库 / 预留 / 在途 / 库存价值（按 SKU 当前采购价）/ 滞销天数。
+ *
+ * 全部报表只读，不改动业务数据。
+ */
+@Injectable()
+export class FinanceService {
+  constructor(
+    @InjectRepository(FinanceEntry)
+    private readonly entryRepo: Repository<FinanceEntry>,
+    @InjectRepository(SalesOrder)
+    private readonly orderRepo: Repository<SalesOrder>,
+    @InjectRepository(SalesOrderItem)
+    private readonly orderItemRepo: Repository<SalesOrderItem>,
+    @InjectRepository(PurchaseOrder)
+    private readonly purchaseRepo: Repository<PurchaseOrder>,
+    @InjectRepository(PurchaseOrderItem)
+    private readonly purchaseItemRepo: Repository<PurchaseOrderItem>,
+    @InjectRepository(SkuInventory)
+    private readonly inventoryRepo: Repository<SkuInventory>,
+    @InjectRepository(InventoryMovement)
+    private readonly movementRepo: Repository<InventoryMovement>,
+    @InjectRepository(ProductSku)
+    private readonly skuRepo: Repository<ProductSku>,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // 记账
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 销售订单应收（幂等）。
+   * 同一订单重复同步只更新金额，不重复插入。
+   * 取消的订单不记应收（或冲回），这里：状态为 cancelled 时不生成。
+   */
+  async recordOrderReceivable(order: Pick<SalesOrder, 'platformOrderId' | 'totalAmount' | 'status' | 'orderedAt'>) {
+    if (order.status === 'cancelled') return null;
+    const existing = await this.entryRepo.findOne({
+      where: { entryType: 'receivable', refType: 'order', refId: order.platformOrderId },
+    });
+    const amount = Math.round(Number(order.totalAmount || 0) * 100) / 100;
+    if (existing) {
+      if (Number(existing.amount) !== amount) {
+        existing.amount = amount;
+        await this.entryRepo.save(existing);
+      }
+      return existing;
+    }
+    return this.entryRepo.save(
+      this.entryRepo.create({
+        entryType: 'receivable',
+        refType: 'order',
+        refId: order.platformOrderId,
+        amount,
+        currency: 'CNY',
+        occurredAt: order.orderedAt ?? new Date(),
+        remark: '销售订单应收',
+      }),
+    );
+  }
+
+  /** 采购单应付（幂等）。已取消的采购单不记应付。 */
+  async recordPurchasePayable(po: Pick<PurchaseOrder, 'poNo' | 'totalAmount' | 'status' | 'orderedAt'>) {
+    if (po.status === 'cancelled') return null;
+    const existing = await this.entryRepo.findOne({
+      where: { entryType: 'payable', refType: 'purchase', refId: po.poNo },
+    });
+    const amount = Math.round(Number(po.totalAmount || 0) * 100) / 100;
+    if (existing) {
+      if (Number(existing.amount) !== amount) {
+        existing.amount = amount;
+        await this.entryRepo.save(existing);
+      }
+      return existing;
+    }
+    return this.entryRepo.save(
+      this.entryRepo.create({
+        entryType: 'payable',
+        refType: 'purchase',
+        refId: po.poNo,
+        amount,
+        currency: 'CNY',
+        occurredAt: po.orderedAt ?? new Date(),
+        remark: '采购单应付',
+      }),
+    );
+  }
+
+  /** 手工登记实际收/付款。refId 服务端生成，避免与自动流水冲突 */
+  async recordActual(input: {
+    direction: 'in' | 'out';
+    amount: number;
+    occurredAt?: string;
+    remark?: string;
+  }) {
+    const amount = Number(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('金额必须大于 0');
+    }
+    const refId = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return this.entryRepo.save(
+      this.entryRepo.create({
+        entryType: 'actual',
+        refType: 'manual',
+        refId,
+        amount: Math.round(amount * 100) / 100,
+        currency: 'CNY',
+        occurredAt: input.occurredAt ? new Date(input.occurredAt) : new Date(),
+        remark: `${input.direction === 'in' ? '收款' : '付款'}${input.remark ? '：' + input.remark : ''}`,
+      }),
+    );
+  }
+
+  /** 流水列表（分页 + 类型过滤） */
+  async listEntries(query: { entryType?: string; page?: number; pageSize?: number }) {
+    const page = Math.max(Number(query.page) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(query.pageSize) || 20, 1), 100);
+    const qb = this.entryRepo.createQueryBuilder('f');
+    if (query.entryType) qb.andWhere('f.entryType = :t', { t: query.entryType });
+    const [list, total] = await qb
+      .orderBy('f.id', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getManyAndCount();
+    return { list, total };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 报表
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 毛利报表：按 SKU 聚合。
+   *
+   * 收入 = Σ(unitPrice × quantity)，成本 = Σ(costPriceSnapshot × quantity)，
+   * 毛利 = 收入 − 成本。取消的订单不计入。
+   * 成本用快照不用当前采购价 —— 快照在下单时冻结，改采购价不影响历史毛利。
+   */
+  async profitReport(options: { from?: string; to?: string } = {}) {
+    const qb = this.orderItemRepo
+      .createQueryBuilder('item')
+      .innerJoin(SalesOrder, 'o', 'o.id = item.orderId')
+      .select('item.skuCode', 'skuCode')
+      .addSelect('SUM(item.quantity)', 'quantity')
+      .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
+      .addSelect('SUM(item.costPriceSnapshot * item.quantity)', 'cost')
+      .where('o.status != :cancelled', { cancelled: 'cancelled' });
+    if (options.from) qb.andWhere('o.orderedAt >= :from', { from: options.from });
+    if (options.to) qb.andWhere('o.orderedAt <= :to', { to: options.to });
+    const rows = await qb.groupBy('item.skuCode').orderBy('revenue', 'DESC').getRawMany();
+
+    const items = rows.map((row) => {
+      const revenue = Math.round((Number(row.revenue) || 0) * 100) / 100;
+      const cost = Math.round((Number(row.cost) || 0) * 100) / 100;
+      const grossProfit = Math.round((revenue - cost) * 100) / 100;
+      return {
+        skuCode: row.skuCode,
+        quantity: Number(row.quantity) || 0,
+        revenue,
+        cost,
+        grossProfit,
+        marginRate: revenue > 0 ? Math.round((grossProfit / revenue) * 10000) / 10000 : 0,
+      };
+    });
+    const totals = items.reduce(
+      (acc, item) => ({
+        revenue: Math.round((acc.revenue + item.revenue) * 100) / 100,
+        cost: Math.round((acc.cost + item.cost) * 100) / 100,
+        grossProfit: Math.round((acc.grossProfit + item.grossProfit) * 100) / 100,
+      }),
+      { revenue: 0, cost: 0, grossProfit: 0 },
+    );
+    return {
+      items,
+      totals: {
+        ...totals,
+        marginRate:
+          totals.revenue > 0
+            ? Math.round((totals.grossProfit / totals.revenue) * 10000) / 10000
+            : 0,
+      },
+    };
+  }
+
+  /**
+   * 对账报表：
+   * - 应收合计（receivable）与实收（actual 中 remark 含「收款」的）；
+   * - 应付合计（payable）与实付（actual 中 remark 含「付款」的）；
+   * - 应收余额 = 应收 − 实收，应付余额 = 应付 − 实付。
+   */
+  async reconciliationReport() {
+    const sumBy = async (entryType: string) => {
+      const row = await this.entryRepo
+        .createQueryBuilder('f')
+        .select('COALESCE(SUM(f.amount), 0)', 'total')
+        .where('f.entryType = :t', { t: entryType })
+        .getRawOne();
+      return Math.round((Number(row?.total) || 0) * 100) / 100;
+    };
+    const receivable = await sumBy('receivable');
+    const payable = await sumBy('payable');
+
+    const actualRows = await this.entryRepo.find({ where: { entryType: 'actual' } });
+    let received = 0;
+    let paid = 0;
+    for (const row of actualRows) {
+      const amount = Number(row.amount) || 0;
+      if (row.remark.includes('收款')) received += amount;
+      else if (row.remark.includes('付款')) paid += amount;
+    }
+    received = Math.round(received * 100) / 100;
+    paid = Math.round(paid * 100) / 100;
+
+    return {
+      receivable,
+      payable,
+      received,
+      paid,
+      receivableBalance: Math.round((receivable - received) * 100) / 100,
+      payableBalance: Math.round((payable - paid) * 100) / 100,
+    };
+  }
+
+  /**
+   * 库存报表：在库 / 预留 / 在途 / 库存价值 / 滞销天数。
+   *
+   * 库存价值 = onHand × 当前采购价（从 CostPrice 快照不可靠时用 SKU 当前价，
+   * 这里查 product_skus.costPrice）。
+   * 周转天数 = 30 天内出库数量 / 30 → 日均出库；周转天数 = 在库 / 日均出库。
+   * 没有出库记录的 SKU 周转天数为 null（而不是 0，0 会被误读成「马上卖完」）。
+   */
+  async inventoryReport() {
+    const rows = await this.inventoryRepo.find();
+    const skuCodes = rows.map((row) => row.skuCode);
+    const priceRows = skuCodes.length
+      ? await this.skuRepo
+          .createQueryBuilder('sku')
+          .select(['sku.skuCode', 'sku.costPrice'])
+          .where('sku.skuCode IN (:...codes)', { codes: skuCodes })
+          .getMany()
+      : [];
+    const priceMap = new Map<string, number>();
+    for (const row of priceRows) {
+      priceMap.set(row.skuCode, Number(row.costPrice) || 0);
+    }
+
+    // 近 30 天出库数量（delta < 0 的流水）
+    const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+    const outRows = skuCodes.length
+      ? await this.movementRepo
+          .createQueryBuilder('m')
+          .select('m.skuCode', 'skuCode')
+          .addSelect('SUM(CASE WHEN m.delta < 0 THEN -m.delta ELSE 0 END)', 'outQty')
+          .where('m.createdAt >= :since', { since })
+          .andWhere('m.skuCode IN (:...codes)', { codes: skuCodes })
+          .groupBy('m.skuCode')
+          .getRawMany()
+      : [];
+    const outMap = new Map<string, number>();
+    for (const row of outRows) outMap.set(row.skuCode, Number(row.outQty) || 0);
+
+    return rows.map((row) => {
+      const costPrice = priceMap.get(row.skuCode) ?? 0;
+      const outQty30 = outMap.get(row.skuCode) ?? 0;
+      const dailyOut = outQty30 / 30;
+      return {
+        skuCode: row.skuCode,
+        warehouse: row.warehouse,
+        onHand: row.onHand,
+        reserved: row.reserved,
+        inTransit: row.inTransit,
+        available: Math.max(Number(row.onHand) - Number(row.reserved), 0),
+        safetyStock: row.safetyStock,
+        costPrice,
+        stockValue: Math.round(Number(row.onHand) * costPrice * 100) / 100,
+        outQty30,
+        turnoverDays: dailyOut > 0 ? Math.round((Number(row.onHand) / dailyOut) * 10) / 10 : null,
+      };
+    });
+  }
+}

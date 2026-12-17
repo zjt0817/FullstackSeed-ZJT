@@ -325,6 +325,17 @@ const routes: RouteRecordRaw[] = [
         name: "business-data-purchase-orders",
         component: () => import("@/views/purchase/PurchaseOrders.vue"),
         meta: { title: "采购单", permission: "Sourcing.read" },
+      },      {
+        path: "business-data/finance",
+        name: "business-data-finance",
+        component: () => import("@/views/finance/Index.vue"),
+        meta: { title: "财务流水", permission: "Sourcing.read" },
+      },
+      {
+        path: "business-data/reports",
+        name: "business-data-reports",
+        component: () => import("@/views/finance/Reports.vue"),
+        meta: { title: "财务报表", permission: "Sourcing.read" },
       },
       {
         path: "sourcing",

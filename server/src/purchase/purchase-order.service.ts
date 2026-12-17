@@ -9,6 +9,7 @@ import {
   ReceivePurchaseOrderDto,
 } from './dto/purchase.dto';
 import { InventoryService } from '../inventory/inventory.service';
+import { FinanceService } from '../finance/finance.service';
 
 /**
  * 采购单（ERP 阶段四）。
@@ -30,6 +31,7 @@ export class PurchaseOrderService {
     private readonly itemRepo: Repository<PurchaseOrderItem>,
     private readonly inventoryService: InventoryService,
     private readonly dataSource: DataSource,
+    private readonly financeService?: FinanceService,
   ) {}
 
   async list(query: QueryPurchaseOrderDto) {
@@ -98,7 +100,14 @@ export class PurchaseOrderService {
       throw new BadRequestException(`只有草稿状态的采购单可以下单（当前 ${po.status}）`);
     }
     await this.orderRepo.update(id, { status: 'ordered', orderedAt: new Date() });
-    return this.get(id);
+    const ordered = await this.get(id);
+    // 应付记账（幂等：同一采购单号只记一次）
+    try {
+      await this.financeService?.recordPurchasePayable(ordered);
+    } catch {
+      // 记账失败不影响下单结果，财务可在流水里手工补录
+    }
+    return ordered;
   }
 
   /**
