@@ -177,6 +177,7 @@ export class PurchaseOrderService {
           skuCode: item.skuCode,
           warehouse,
           quantity,
+          unitCost: Number(item.unitCost) || 0,
           type: 'purchase_in',
           refId: po.poNo,
           note: dto.remark?.trim() || `采购单 ${po.poNo} 入库`,

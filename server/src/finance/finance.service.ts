@@ -312,8 +312,8 @@ export class FinanceService {
   /**
    * 库存报表：在库 / 预留 / 在途 / 库存价值 / 滞销天数。
    *
-   * 库存价值 = onHand × 当前采购价（从 CostPrice 快照不可靠时用 SKU 当前价，
-   * 这里查 product_skus.costPrice）。
+   * 库存价值 = onHand × 移动加权平均成本（avgCost，采购入库时重算）；
+   * avgCost 仍为 0 时回落到 product_skus.costPrice（老数据/未入库过）。
    * 周转天数 = 30 天内出库数量 / 30 → 日均出库；周转天数 = 在库 / 日均出库。
    * 没有出库记录的 SKU 周转天数为 null（而不是 0，0 会被误读成「马上卖完」）。
    */
@@ -348,7 +348,8 @@ export class FinanceService {
     for (const row of outRows) outMap.set(row.skuCode, Number(row.outQty) || 0);
 
     return rows.map((row) => {
-      const costPrice = priceMap.get(row.skuCode) ?? 0;
+      const invAvg = Number(row.avgCost) || 0;
+      const costPrice = invAvg > 0 ? invAvg : (priceMap.get(row.skuCode) ?? 0);
       const outQty30 = outMap.get(row.skuCode) ?? 0;
       const dailyOut = outQty30 / 30;
       return {

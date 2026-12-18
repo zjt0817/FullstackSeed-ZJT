@@ -9,6 +9,34 @@ describe('InventoryService 纯逻辑', () => {
   const makeService = () =>
     new InventoryService({} as never, {} as never, {} as never, {} as never);
 
+  describe('weightedAvgCost（移动加权平均成本）', () => {
+    it('加权平均：(原在库×原均价 + 本次数量×本次价) ÷ 总量', () => {
+      // (10×10 + 10×20) / 20 = 15
+      expect(InventoryService.weightedAvgCost(10, 10, 10, 20)).toBe(15);
+      // (30×10 + 10×20) / 40 = 12.5
+      expect(InventoryService.weightedAvgCost(30, 10, 10, 20)).toBe(12.5);
+    });
+
+    it('原在库为 0（新 SKU）直接取本次采购价', () => {
+      expect(InventoryService.weightedAvgCost(0, 0, 10, 7.5)).toBe(7.5);
+    });
+
+    it('本次采购价 <= 0（未填单价）保持原均价，不被拉低', () => {
+      expect(InventoryService.weightedAvgCost(10, 12, 10, 0)).toBe(12);
+    });
+
+    it('总数量为 0 返回 0', () => {
+      expect(InventoryService.weightedAvgCost(0, 0, 0, 10)).toBe(0);
+    });
+
+    it('保留 4 位小数', () => {
+      // (1×10 + 1×11) / 2 = 10.5；再取 1/3
+      expect(InventoryService.weightedAvgCost(1, 10, 1, 11)).toBe(10.5);
+      // (1×10 + 2×11)/3 = 10.6667
+      expect(InventoryService.weightedAvgCost(1, 10, 2, 11)).toBe(10.6667);
+    });
+  });
+
   describe('available', () => {
     it('可用量 = 在库 − 已锁定', () => {
       expect(InventoryService.available({ onHand: 100, reserved: 30 })).toBe(70);

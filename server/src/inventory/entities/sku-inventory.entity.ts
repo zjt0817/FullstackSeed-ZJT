@@ -26,6 +26,24 @@ export class SkuInventory {
   @Column({ type: 'int', default: 0 })
   onHand: number;
 
+  /**
+   * 移动加权平均成本（成本核算，2026-12 引入）。
+   * 只在采购入库时重算：新均价 = (原在库×原均价 + 本次数量×本次采购价) ÷ 总数量；
+   * 出库不改变均价（加权平均法，按当前均价结转成本）。
+   * 订单创建时 costPriceSnapshot 优先取这里的值。
+   */
+  @Column({
+    type: 'decimal',
+    precision: 12,
+    scale: 4,
+    default: 0,
+    transformer: {
+      to: (v?: number | null) => v ?? 0,
+      from: (v: string | number | null) => (v === null ? 0 : Number(v)),
+    },
+  })
+  avgCost: number;
+
   @Column({ type: 'int', default: 0 })
   reserved: number;
 

@@ -45,6 +45,36 @@ export class InventoryService {
     );
   }
 
+  /**
+   * 移动加权平均成本重算（纯函数，便于单测）。
+   *
+   *   新均价 = (原在库 × 原均价 + 本次数量 × 本次采购价) ÷ (原在库 + 本次数量)
+   *
+   * 边界：
+   * - 本次采购价 <= 0（未填单价）→ 保持原均价，不能被 0 拉低；
+   * - 原在库 <= 0（新 SKU 或已清空）→ 直接取本次采购价；
+   * - 总数量 <= 0 → 返回 0；
+   * - 结果保留 4 位小数（与列精度一致）。
+   */
+  static weightedAvgCost(
+    oldQty: number,
+    oldAvgCost: number,
+    inQty: number,
+    inCost: number,
+  ): number {
+    const qty = Number(oldQty) || 0;
+    const oldCost = Number(oldAvgCost) || 0;
+    const addQty = Number(inQty) || 0;
+    const addCost = Number(inCost) || 0;
+    if (addQty <= 0) return Math.round(oldCost * 10000) / 10000;
+    if (addCost <= 0) return Math.round(oldCost * 10000) / 10000;
+    if (qty <= 0) return Math.round(addCost * 10000) / 10000;
+    const totalQty = qty + addQty;
+    if (totalQty <= 0) return 0;
+    const value = (qty * oldCost + addQty * addCost) / totalQty;
+    return Math.round(value * 10000) / 10000;
+  }
+
   /** 确保某个 SKU+仓库有库存行（没有就建一行 0） */
   private async ensureRow(
     manager: { getRepository: (entity: never) => Repository<never> } | Repository<SkuInventory>,
@@ -75,6 +105,8 @@ export class InventoryService {
     skuCode: string;
     warehouse?: string;
     quantity: number;
+    /** 本次入库的采购单价；仅 purchase_in 且 > 0 时参与移动加权平均成本重算 */
+    unitCost?: number;
     type?: 'purchase_in' | 'return' | 'manual_adjust';
     refId?: string;
     note?: string;
@@ -96,11 +128,21 @@ export class InventoryService {
     const run = async (manager: EntityManager) => {
       const repo = manager.getRepository(SkuInventory);
       const row = await this.ensureRow(repo, input.skuCode, warehouse);
-      row.onHand = Number(row.onHand) + quantity;
+      const oldQty = Number(row.onHand);
+      const oldAvgCost = Number(row.avgCost);
+
+      row.onHand = oldQty + quantity;
       // 采购到货：在途同时减少（收货前记入的 inTransit）。
       // 只在实际有在途时才减，且不低于 0 —— 人工直接入库没有在途。
       if (type === 'purchase_in') {
         row.inTransit = Math.max(Number(row.inTransit) - quantity, 0);
+        // 移动加权平均：只看采购入库，按「入库前在库 × 原均价 + 本批 × 采购价」
+        row.avgCost = InventoryService.weightedAvgCost(
+          oldQty,
+          oldAvgCost,
+          quantity,
+          Number(input.unitCost) || 0,
+        );
       }
       await repo.save(row);
       await manager.getRepository(InventoryMovement).save({

@@ -9,6 +9,7 @@ import { ShopsService } from '../channels/shops/shops.service';
 import { TemuClientService } from '../channels/temu/temu-client.service';
 import { TEMU_METHODS } from '../channels/temu/temu-endpoints';
 import { InventoryService } from '../inventory/inventory.service';
+import { SkuInventory } from '../inventory/entities/sku-inventory.entity';
 import { FinanceService } from '../finance/finance.service';
 
 /**
@@ -186,14 +187,24 @@ export class OrderService {
 
       for (const item of rawItems) {
         const skuId = item.skuId ? String(item.skuId) : '';
-        // costPriceSnapshot：按 skuCode 找 SKU 的当前采购价，找不到就是 0
+        // costPriceSnapshot：优先取库存行的移动加权平均成本（采购入库时重算）；
+        // 没有库存行（或均价仍为 0）时回落到 product_skus.costPrice；
+        // 两者都没有就是 0（未录成本）。
         let costPriceSnapshot = 0;
         if (skuId) {
-          const sku = await manager
-            .getRepository(ProductSku)
+          const inv = await manager
+            .getRepository(SkuInventory)
             .findOne({ where: { skuCode: skuId } })
             .catch(() => null);
-          costPriceSnapshot = Number(sku?.costPrice ?? 0) || 0;
+          if (inv && Number(inv.avgCost) > 0) {
+            costPriceSnapshot = Number(inv.avgCost);
+          } else {
+            const sku = await manager
+              .getRepository(ProductSku)
+              .findOne({ where: { skuCode: skuId } })
+              .catch(() => null);
+            costPriceSnapshot = Number(sku?.costPrice ?? 0) || 0;
+          }
         }
         await itemRepo.save(
           itemRepo.create({
