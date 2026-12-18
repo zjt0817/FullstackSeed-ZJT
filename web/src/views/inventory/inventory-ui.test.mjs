@@ -29,6 +29,11 @@ test('对账告知差值', () => {
   assert.match(source, /result\.diff/);
 });
 
+test('库存页有导出按钮', () => {
+  assert.match(source, /exportInventoryReport/);
+  assert.match(source, /导出/);
+});
+
 test('库存页模板可编译', () => {
   const { descriptor } = parse(source);
   const { errors } = compileTemplate({

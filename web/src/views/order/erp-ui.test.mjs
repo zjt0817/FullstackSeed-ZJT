@@ -48,6 +48,13 @@ test('订单页有同步按钮、状态筛选与详情', () => {
   assert.match(src, /costPriceSnapshot/);
 });
 
+test('订单页有导出按钮，且带当前筛选条件', () => {
+  const src = files['order/Index.vue'];
+  assert.match(src, /导出/);
+  assert.match(src, /exportOrders/);
+  assert.match(src, /status: status\.value/);
+});
+
 test('SKU 页面模板可编译', () => {
   for (const name of ['product-sku/Index.vue', 'product-sku/SkuPricingPanel.vue']) {
     const { descriptor } = parse(files[name]);

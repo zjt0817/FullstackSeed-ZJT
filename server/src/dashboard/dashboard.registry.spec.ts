@@ -107,14 +107,24 @@ describe('dashboard registry boundary', () => {
       ]),
     ).toThrow();
   });
-  it('exposes ERP widgets and quick links to operators with Sourcing access', () => {
-    for (const key of ['erp.overview', 'erp.lowStock']) {
-      const definition = DASHBOARD_WIDGETS.find((w) => w.key === key)!;
-      expect(definition).toBeDefined();
-      expect(canViewWidget(user([]), definition)).toBe(false);
-      expect(canViewWidget(user(['Sourcing.read']), definition)).toBe(true);
+  it('exposes ERP widgets and quick links to operators with module access', () => {
+    // 权限拆分后：ERP 概览任一模块读权限可见；库存预警仅 Inventory.read 可见
+    const overview = DASHBOARD_WIDGETS.find((w) => w.key === 'erp.overview')!;
+    const lowStock = DASHBOARD_WIDGETS.find((w) => w.key === 'erp.lowStock')!;
+    expect(overview).toBeDefined();
+    expect(lowStock).toBeDefined();
+    expect(canViewWidget(user([]), overview)).toBe(false);
+    for (const code of ['Order.read', 'Inventory.read', 'Purchase.read', 'Finance.read']) {
+      expect(canViewWidget(user([code]), overview)).toBe(true);
     }
+    expect(canViewWidget(user(['Order.read']), lowStock)).toBe(false);
+    expect(canViewWidget(user(['Inventory.read']), lowStock)).toBe(true);
     const erpLinks = DASHBOARD_LINKS.filter((x) => x.key.startsWith('erp'));
+    expect(erpLinks.map((x) => x.permission)).toEqual([
+      'Order.read',
+      'Inventory.read',
+      'Finance.read',
+    ]);
     expect(erpLinks.map((x) => x.path)).toEqual([
       '/business-data/orders',
       '/business-data/inventory',

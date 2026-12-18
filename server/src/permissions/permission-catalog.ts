@@ -141,6 +141,28 @@ export const PERMISSION_MODULES: PermissionModuleDefinition[] = [
     name: '示例管理',
     actions: ['read', 'create', 'update', 'delete', 'batchDelete'],
   },
+  // ERP 经营数据：订单 / 库存 / 供应商与采购 / 财务 各自独立授权。
+  // 此前这些接口全部复用 Sourcing.*，运营角色能改财务流水 —— 权限过宽。
+  {
+    code: 'Order',
+    name: '订单',
+    actions: ['read', 'update'],
+  },
+  {
+    code: 'Inventory',
+    name: '库存',
+    actions: ['read', 'update'],
+  },
+  {
+    code: 'Purchase',
+    name: '供应商与采购',
+    actions: ['read', 'update'],
+  },
+  {
+    code: 'Finance',
+    name: '财务与报表',
+    actions: ['read', 'update'],
+  },
   {
     code: 'HotTopic',
     name: '热点选题',

@@ -59,6 +59,13 @@ test('库存报表有周转天数（无数据时显示破折号而不是 0）', 
   assert.match(reports, /stockValue/);
 });
 
+test('财务报表页有导出按钮（报表与库存各自导出）', () => {
+  assert.match(reports, /exportFinanceReports/);
+  assert.match(reports, /exportInventoryReport/);
+  assert.match(reports, /导出报表/);
+  assert.match(reports, /导出库存/);
+});
+
 test('两个页面模板可编译', () => {
   for (const [name, src] of [['finance/Index.vue', list], ['finance/Reports.vue', reports]]) {
     const { descriptor } = parse(src);

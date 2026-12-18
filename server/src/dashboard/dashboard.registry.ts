@@ -46,8 +46,16 @@ const corePermissions = [
   'AiMaterial.read',
   'ComfyTask.read',
 ];
-/** ERP 经营数据：订单、库存与财务共用 Sourcing 权限组。 */
-const erpPermissions = ['Sourcing.read'];
+/**
+ * ERP 经营板块的权限：任一 ERP 模块的读权限即可看到卡片，
+ * 卡片内部的具体数字再按各自模块的读权限裁剪（只有能看到订单的才显示订单数）。
+ */
+const erpPermissions = [
+  'Order.read',
+  'Inventory.read',
+  'Purchase.read',
+  'Finance.read',
+];
 export const DASHBOARD_LINKS = [
   {
     key: 'agent',
@@ -126,19 +134,19 @@ export const DASHBOARD_LINKS = [
     key: 'erpOrders',
     label: '订单',
     path: '/business-data/orders',
-    permission: 'Sourcing.read',
+    permission: 'Order.read',
   },
   {
     key: 'erpInventory',
     label: '库存',
     path: '/business-data/inventory',
-    permission: 'Sourcing.read',
+    permission: 'Inventory.read',
   },
   {
     key: 'erpReports',
     label: '财务报表',
     path: '/business-data/reports',
-    permission: 'Sourcing.read',
+    permission: 'Finance.read',
   },
 ];
 const metricOptions = [
@@ -456,7 +464,7 @@ export const DASHBOARD_WIDGETS: WidgetDefinition[] = [
     name: '库存预警',
     description: '低于安全库存线的 SKU 列表',
     category: 'list',
-    permissionCodes: erpPermissions,
+    permissionCodes: ['Inventory.read'],
     allowedSpans: [4, 6, 8, 12],
     defaultSpan: 6,
     defaultEnabled: false,

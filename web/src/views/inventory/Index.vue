@@ -13,6 +13,7 @@ import {
   type InventoryMovement,
   type SkuInventory,
 } from '@/api/inventory';
+import { exportInventoryReport } from '@/api/finance';
 
 /**
  * 库存页（ERP 阶段三）。
@@ -24,6 +25,24 @@ const loading = ref(false);
 const rows = ref<SkuInventory[]>([]);
 const keyword = ref('');
 const lowStockOnly = ref(false);
+const exporting = ref(false);
+
+async function handleExport() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const { blob, filename } = await exportInventoryReport();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+    ElMessage.success('库存周转报表已导出');
+  } finally {
+    exporting.value = false;
+  }
+}
 
 const adjustVisible = ref(false);
 const adjustMode = ref<'in' | 'out'>('in');
@@ -155,8 +174,9 @@ onMounted(() => void load());
       <el-checkbox v-model="lowStockOnly" size="small" @change="load">只看低库存</el-checkbox>
       <el-button size="small" @click="load">查询</el-button>
       <div class="inv-toolbar__spacer" />
-      <Button perm="Sourcing.update" icon="Plus" @click="openAdjust('in')">入库</Button>
-      <Button perm="Sourcing.update" icon="Minus" @click="openAdjust('out')">出库</Button>
+      <Button perm="Inventory.read" icon="Download" :loading="exporting" @click="handleExport">导出</Button>
+      <Button perm="Inventory.update" icon="Plus" @click="openAdjust('in')">入库</Button>
+      <Button perm="Inventory.update" icon="Minus" @click="openAdjust('out')">出库</Button>
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" empty-text="还没有库存记录，点「入库」开始">

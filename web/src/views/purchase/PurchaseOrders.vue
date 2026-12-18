@@ -232,7 +232,7 @@ onMounted(() => {
       />
       <el-button size="small" @click="search">查询</el-button>
       <div class="po-toolbar__spacer" />
-      <Button perm="Sourcing.update" icon="Plus" @click="openCreate">新建采购单</Button>
+      <Button perm="Purchase.update" icon="Plus" @click="openCreate">新建采购单</Button>
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" empty-text="还没有采购单">

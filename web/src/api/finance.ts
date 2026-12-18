@@ -104,3 +104,34 @@ export interface TurnoverReport {
 export function getTurnoverReport(params: { thresholdDays?: number; slowOnly?: boolean } = {}) {
   return request.get<unknown, TurnoverReport>('/finance/reports/turnover', { params });
 }
+
+/** 导出财务报表（毛利 / 对账 / 周转）为 Excel。带上当前日期范围。 */
+export async function exportFinanceReports(params: { from?: string; to?: string } = {}): Promise<{
+  blob: Blob;
+  filename: string;
+}> {
+  const blob = await request.get<unknown, Blob>('/finance/reports/export', {
+    responseType: 'blob',
+    timeout: 120000,
+    params: {
+      ...(params.from ? { from: params.from } : {}),
+      ...(params.to ? { to: params.to } : {}),
+    },
+  });
+  return { blob, filename: `财务报表-${exportStamp()}.xlsx` };
+}
+
+/** 导出库存周转报表为 Excel。 */
+export async function exportInventoryReport(): Promise<{ blob: Blob; filename: string }> {
+  const blob = await request.get<unknown, Blob>('/finance/reports/inventory/export', {
+    responseType: 'blob',
+    timeout: 120000,
+  });
+  return { blob, filename: `库存周转-${exportStamp()}.xlsx` };
+}
+
+function exportStamp() {
+  const now = new Date();
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+}

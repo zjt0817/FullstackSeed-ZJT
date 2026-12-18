@@ -1,22 +1,27 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrderService } from './order.service';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { ErpExportService } from '../finance/erp-export.service';
 
 /**
  * 订单接口（ERP 阶段二）。
  *
- * 复用 Sourcing 权限组：订单与选品/采集同属「货源与销售」链路，
- * 不新开权限点（也就不用动角色数据）；超管照常放行。
+ * 权限：已从 Sourcing.* 拆分为 Order.read / Order.update，
+ * 与其他 ERP 模块（库存/财务）各自独立授权。
  */
 @ApiTags('Order')
 @ApiBearerAuth()
 @Controller('orders')
 export class OrderController {
-  constructor(private readonly orderService: OrderService) {}
+  constructor(
+    private readonly orderService: OrderService,
+    private readonly exportService: ErpExportService,
+  ) {}
 
   @Post('sync')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Order.update')
   @ApiOperation({ summary: '从 Temu 拉取订单并落库（幂等，可重复调用）' })
   syncOrders(
     @Body() body: { shopId?: number; maxPages?: number; pageSize?: number } = {},
@@ -29,7 +34,7 @@ export class OrderController {
   }
 
   @Get()
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Order.read')
   @ApiOperation({ summary: '订单列表' })
   listOrders(
     @Query('page') page?: string,
@@ -46,16 +51,45 @@ export class OrderController {
   }
 
   @Get('summary')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Order.read')
   @ApiOperation({ summary: '订单汇总（按状态计数与金额）' })
   summary() {
     return this.orderService.summary();
   }
 
+  // 固定路径必须放在 :id 之前，否则 'export' 会被当成 id 解析。
+  @Get('export')
+  @RequirePermissions('Order.read')
+  @ApiOperation({ summary: '导出订单明细为 Excel' })
+  async exportOrders(
+    @Res() response: Response,
+    @Query('status') status?: string,
+    @Query('keyword') keyword?: string,
+  ) {
+    const { buffer, rowCount } = await this.exportService.exportOrders({ status, keyword });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(`订单明细-${rowCount}行-${stamp}.xlsx`)}`,
+    );
+    response.send(buffer);
+  }
+
   @Get(':id')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Order.read')
   @ApiOperation({ summary: '订单详情（含明细与毛利）' })
   getOrder(@Param('id', ParseIntPipe) id: number) {
     return this.orderService.getOrder(id);
+  }
+
+  @Post(':id/retry-finance')
+  @RequirePermissions('Order.update')
+  @ApiOperation({ summary: '重试该订单的应收记账（此前记账失败的补记）' })
+  retryFinance(@Param('id', ParseIntPipe) id: number) {
+    return this.orderService.retryFinance(id);
   }
 }

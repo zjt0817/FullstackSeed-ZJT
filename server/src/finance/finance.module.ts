@@ -10,6 +10,7 @@ import { InventoryMovement } from '../inventory/entities/inventory-movement.enti
 import { ProductSku } from '../product-catalog/entities/product-sku.entity';
 import { FinanceService } from './finance.service';
 import { FinanceController } from './finance.controller';
+import { ErpExportService } from './erp-export.service';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { FinanceController } from './finance.controller';
     ]),
   ],
   controllers: [FinanceController],
-  providers: [FinanceService],
-  exports: [FinanceService],
+  providers: [FinanceService, ErpExportService],
+  exports: [FinanceService, ErpExportService],
 })
 export class FinanceModule {}

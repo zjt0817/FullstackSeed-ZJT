@@ -20,7 +20,7 @@ export class SupplierController {
   constructor(private readonly service: SupplierService) {}
 
   @Get()
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Purchase.read')
   @ApiOperation({ summary: '供应商列表' })
   list(@Query() query: QuerySupplierDto) {
     return this.service.list(query);
@@ -28,42 +28,42 @@ export class SupplierController {
 
   // 注意：固定路径必须放在 :id 之前，否则 'candidates' 会被当成 id 解析。
   @Get('candidates')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Purchase.read')
   @ApiOperation({ summary: '从 1688 采集记录提取候选供应商（不入库，供用户确认）' })
   candidates() {
     return this.service.candidatesFromCollected();
   }
 
   @Post('import-candidates')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '批量导入勾选的候选供应商（按名字去重，跳过已存在）' })
   importCandidates(@Body() dto: { names?: string[] }) {
     return this.service.importCandidates(Array.isArray(dto?.names) ? dto.names : []);
   }
 
   @Get(':id')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Purchase.read')
   @ApiOperation({ summary: '供应商详情' })
   get(@Param('id', ParseIntPipe) id: number) {
     return this.service.get(id);
   }
 
   @Post()
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '新增供应商' })
   create(@Body() dto: CreateSupplierDto) {
     return this.service.create(dto);
   }
 
   @Patch(':id')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '更新供应商' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSupplierDto) {
     return this.service.update(id, dto);
   }
 
   @Delete(':id')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '删除供应商' })
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.service.remove(id);
@@ -77,42 +77,49 @@ export class PurchaseOrderController {
   constructor(private readonly service: PurchaseOrderService) {}
 
   @Get()
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Purchase.read')
   @ApiOperation({ summary: '采购单列表' })
   list(@Query() query: QueryPurchaseOrderDto) {
     return this.service.list(query);
   }
 
   @Get(':id')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Purchase.read')
   @ApiOperation({ summary: '采购单详情（含明细）' })
   get(@Param('id', ParseIntPipe) id: number) {
     return this.service.get(id);
   }
 
   @Post()
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '创建采购单（草稿）' })
   create(@Body() dto: CreatePurchaseOrderDto) {
     return this.service.create(dto);
   }
 
   @Post(':id/order')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '标记为已下单' })
   markOrdered(@Param('id', ParseIntPipe) id: number) {
     return this.service.markOrdered(id);
   }
 
   @Post(':id/receive')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '采购入库（不传 items 则按未入库数量全收；支持分批）' })
   receive(@Param('id', ParseIntPipe) id: number, @Body() dto: ReceivePurchaseOrderDto) {
     return this.service.receive(id, dto);
   }
 
+  @Post(':id/retry-finance')
+  @RequirePermissions('Purchase.update')
+  @ApiOperation({ summary: '重试该采购单的应付记账（此前记账失败的补记）' })
+  retryFinance(@Param('id', ParseIntPipe) id: number) {
+    return this.service.retryFinance(id);
+  }
+
   @Patch(':id/status')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '更新采购单状态（取消等）' })
   updateStatus(
     @Param('id', ParseIntPipe) id: number,

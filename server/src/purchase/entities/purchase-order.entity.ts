@@ -56,6 +56,13 @@ export class PurchaseOrder {
   @Column({ type: 'timestamp', nullable: true })
   receivedAt: Date | null;
 
+  /**
+   * 应付记账失败原因。记账成功时为空串。
+   * 此前失败只写日志、接口照常成功，对账时这笔应付会凭空消失。
+   */
+  @Column({ type: 'varchar', length: 500, default: '' })
+  financeError: string;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;
 

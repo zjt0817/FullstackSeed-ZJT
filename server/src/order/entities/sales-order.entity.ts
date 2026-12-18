@@ -70,6 +70,13 @@ export class SalesOrder {
   @Column({ type: 'tinyint', default: 0 })
   inventoryShipped: boolean;
 
+  /**
+   * 应收记账失败原因。记账成功时为空串。
+   * 此前失败只写日志、接口照常成功，对账时这笔应收会凭空消失。
+   */
+  @Column({ type: 'varchar', length: 500, default: '' })
+  financeError: string;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;
 

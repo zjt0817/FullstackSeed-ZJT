@@ -96,7 +96,7 @@ onMounted(() => void load());
         <el-option label="实际收付" value="actual" />
       </el-select>
       <div class="fin-toolbar__spacer" />
-      <Button perm="Sourcing.update" icon="Plus" @click="openCreate">登记收款/付款</Button>
+      <Button perm="Finance.update" icon="Plus" @click="openCreate">登记收款/付款</Button>
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" empty-text="还没有财务流水">

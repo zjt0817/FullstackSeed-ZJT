@@ -58,3 +58,25 @@ export function getOrderSummary() {
     '/orders/summary',
   );
 }
+
+/** 导出订单明细（Excel）。带上当前筛选条件，导出的就是正在看的那批。 */
+export async function exportOrders(params: { status?: string; keyword?: string } = {}): Promise<{
+  blob: Blob;
+  filename: string;
+}> {
+  const blob = await request.get<unknown, Blob>('/orders/export', {
+    responseType: 'blob',
+    timeout: 120000,
+    params: {
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.keyword ? { keyword: params.keyword } : {}),
+    },
+  });
+  return { blob, filename: `订单明细-${stamp()}.xlsx` };
+}
+
+function stamp() {
+  const now = new Date();
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+}

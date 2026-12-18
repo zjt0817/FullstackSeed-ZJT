@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { ElMessage } from 'element-plus';
 import PageContainer from '@/components/PageContainer.vue';
 import {
+  exportFinanceReports,
+  exportInventoryReport,
   getInventoryReport,
   getProfitReport,
   getReconciliationReport,
@@ -28,6 +31,46 @@ const turnover = ref<TurnoverReport | null>(null);
 const slowOnly = ref(false);
 const thresholdDays = ref(90);
 const dateRange = ref<[string, string] | null>(null);
+const exporting = ref(false);
+const exportingInventory = ref(false);
+
+/** 下载 blob 并提示。导出文件名由后端/API 拼好。 */
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function handleExportFinance() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const [from, to] = dateRange.value ?? [];
+    const { blob, filename } = await exportFinanceReports({
+      from: from ? `${from}T00:00:00` : undefined,
+      to: to ? `${to}T23:59:59` : undefined,
+    });
+    download(blob, filename);
+    ElMessage.success('财务报表已导出');
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function handleExportInventory() {
+  if (exportingInventory.value) return;
+  exportingInventory.value = true;
+  try {
+    const { blob, filename } = await exportInventoryReport();
+    download(blob, filename);
+    ElMessage.success('库存周转报表已导出');
+  } finally {
+    exportingInventory.value = false;
+  }
+}
 
 async function loadProfit() {
   const [from, to] = dateRange.value ?? [];
@@ -97,6 +140,20 @@ onMounted(() => void loadAll());
           <el-checkbox v-model="slowOnly" size="small" @change="loadTurnover">只看滞销</el-checkbox>
         </template>
         <el-button size="small" @click="loadAll">刷新</el-button>
+        <el-button
+          v-if="activeTab === 'inventory' || activeTab === 'turnover'"
+          size="small"
+          icon="Download"
+          :loading="exportingInventory"
+          @click="handleExportInventory"
+        >导出库存</el-button>
+        <el-button
+          v-else
+          size="small"
+          icon="Download"
+          :loading="exporting"
+          @click="handleExportFinance"
+        >导出报表</el-button>
       </div>
     </div>
 

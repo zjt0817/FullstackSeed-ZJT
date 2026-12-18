@@ -10,7 +10,7 @@ export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
   @Get()
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Inventory.read')
   @ApiOperation({ summary: '库存列表（含可用量与低库存标记）' })
   list(
     @Query('skuCode') skuCode?: string,
@@ -25,7 +25,7 @@ export class InventoryController {
   }
 
   @Post('inbound')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Inventory.update')
   @ApiOperation({ summary: '入库（采购到货/退货/人工调整）' })
   inbound(
     @Body()
@@ -42,7 +42,7 @@ export class InventoryController {
   }
 
   @Post('outbound')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Inventory.update')
   @ApiOperation({ summary: '出库（人工调整扣减）' })
   outbound(
     @Body()
@@ -57,7 +57,7 @@ export class InventoryController {
   }
 
   @Put('safety-stock')
-  @RequirePermissions('Sourcing.update')
+  @RequirePermissions('Inventory.update')
   @ApiOperation({ summary: '设置安全库存线' })
   setSafetyStock(
     @Body() body: { skuCode: string; warehouse?: string; safetyStock: number },
@@ -70,7 +70,7 @@ export class InventoryController {
   }
 
   @Get(':skuCode/movements')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Inventory.read')
   @ApiOperation({ summary: '某 SKU 的库存流水' })
   movements(
     @Param('skuCode') skuCode: string,
@@ -80,7 +80,7 @@ export class InventoryController {
   }
 
   @Get(':skuCode/reconcile')
-  @RequirePermissions('Sourcing.read')
+  @RequirePermissions('Inventory.read')
   @ApiOperation({ summary: '用流水重算库存并与当前值比对' })
   reconcile(
     @Param('skuCode') skuCode: string,

@@ -17,6 +17,7 @@ describe('OrderService 纯逻辑', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
   it('Temu 金额单位是分，换算成元保留两位', () => {
@@ -67,5 +68,50 @@ describe('OrderService 纯逻辑', () => {
     const unitPrice = 12.99;
     const gross = Math.round((unitPrice - 0) * 1 * 100) / 100;
     expect(gross).toBe(12.99);
+  });
+
+  describe('retryFinance', () => {
+    function serviceWith(order: Record<string, unknown>, finance: Record<string, unknown>) {
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue(order),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new OrderService(
+        orderRepo as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        finance as never,
+      );
+      return { service, orderRepo };
+    }
+
+    it('记账成功：清空 financeError 并返回订单', async () => {
+      const finance = { recordOrderReceivable: jest.fn().mockResolvedValue({}) };
+      const { service, orderRepo } = serviceWith(
+        { id: 1, platformOrderId: 'PO-1', financeError: '旧错误' },
+        finance,
+      );
+      const result = await service.retryFinance(1);
+      expect(result.financeError).toBe('');
+      expect(orderRepo.update).toHaveBeenCalledWith(1, { financeError: '' });
+    });
+
+    it('记账仍失败：把错误写入 financeError 并抛错', async () => {
+      const finance = {
+        recordOrderReceivable: jest.fn().mockRejectedValue(new Error('数据库写入失败')),
+      };
+      const { service, orderRepo } = serviceWith(
+        { id: 1, platformOrderId: 'PO-1', financeError: '' },
+        finance,
+      );
+      await expect(service.retryFinance(1)).rejects.toThrow('应收记账重试失败');
+      expect(orderRepo.update).toHaveBeenCalledWith(1, {
+        financeError: expect.stringContaining('数据库写入失败'),
+      });
+    });
   });
 });

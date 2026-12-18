@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { OrderController } from './order.controller';
 import { OrderService } from './order.service';
+import { OrderSyncScheduler } from './order-sync.scheduler';
 import { SalesOrder } from './entities/sales-order.entity';
 import { SalesOrderItem } from './entities/sales-order-item.entity';
 import { ProductSku } from '../product-catalog/entities/product-sku.entity';
@@ -18,7 +19,7 @@ import { FinanceModule } from '../finance/finance.module';
     FinanceModule,
   ],
   controllers: [OrderController],
-  providers: [OrderService],
+  providers: [OrderService, OrderSyncScheduler],
   exports: [OrderService],
 })
 export class OrderModule {}

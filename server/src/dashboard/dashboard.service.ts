@@ -207,7 +207,7 @@ export class DashboardService {
             data = await this.activities(user, listLimit(w.params.limit));
             break;
           case 'erp.overview':
-            data = await this.erpOverview();
+            data = await this.erpOverview(user);
             break;
           case 'erp.lowStock':
             data = await this.erpLowStock(listLimit(w.params.limit));
@@ -1228,102 +1228,112 @@ export class DashboardService {
   /**
    * 首页经营概览（ERP）。
    *
-   * 全部是只读聚合：
-   * - 销售订单数、营收 = Σ totalAmount（不含已取消）；
-   * - 毛利 = Σ((unitPrice − costPriceSnapshot) × qty)，用下单时冻结的成本快照；
-   * - 应收账款余额、应付账款余额（来自财务流水）；
-   * - 低库存 SKU 数（可用量 < 安全库存线）。
-   *
-   * 金额保留两位；每一项都带 path，点击直达对应报表/页面。
+   * 全部是只读聚合，**按模块读权限裁剪指标**：
+   * - Order.read → 订单数、营收；
+   * - Finance.read → 毛利、应收余额、应付余额；
+   * - Inventory.read → 低库存 SKU 数。
+   * 没有某模块权限的人看不到对应数字（否则「任一 ERP 权限可见」会泄露财务）。
    */
-  private async erpOverview(): Promise<WidgetData> {
+  private async erpOverview(user: AuthUser): Promise<WidgetData> {
     const metrics: DashboardMetric[] = [];
+    const canOrder = allowed(user, 'Order.read');
+    const canFinance = allowed(user, 'Finance.read');
+    const canInventory = allowed(user, 'Inventory.read');
 
-    const orderRow = await this.query(SalesOrder)
-      .select('COUNT(*)', 'orders')
-      .addSelect("COALESCE(SUM(CASE WHEN status != 'cancelled' THEN totalAmount ELSE 0 END), 0)", 'revenue')
-      .getRawOne<{ orders: string; revenue: string }>();
-    metrics.push({
-      key: 'erpOrders',
-      label: '订单数',
-      value: n(orderRow?.orders),
-      unit: '单',
-      path: '/business-data/orders',
-    });
-    metrics.push({
-      key: 'erpRevenue',
-      label: '营收',
-      value: Math.round(n(orderRow?.revenue) * 100) / 100,
-      unit: '元',
-      path: '/business-data/reports',
-    });
-
-    // 毛利：用下单时冻结的成本快照，不随当前采购价变化
-    const profitRow = await this.query(SalesOrderItem)
-      .innerJoin(SalesOrder, 'o', 'o.id = r.orderId AND o.status != :cancelled', {
-        cancelled: 'cancelled',
-      })
-      .select(
-        'COALESCE(SUM((r.unitPrice - r.costPriceSnapshot) * r.quantity), 0)',
-        'profit',
-      )
-      .getRawOne<{ profit: string }>();
-    metrics.push({
-      key: 'erpProfit',
-      label: '毛利',
-      value: Math.round(n(profitRow?.profit) * 100) / 100,
-      unit: '元',
-      path: '/business-data/reports',
-    });
-
-    // 财务余额：应收 − 实收、应付 − 实付
-    const financeRows = await this.db
-      .getRepository(FinanceEntry)
-      .createQueryBuilder('f')
-      .select('f.entryType', 'entryType')
-      .addSelect('COALESCE(SUM(f.amount), 0)', 'amount')
-      .groupBy('f.entryType')
-      .getRawMany<{ entryType: string; amount: string }>();
-    const byType = new Map(financeRows.map((r) => [r.entryType, n(r.amount)]));
-    let received = 0;
-    let paid = 0;
-    const actuals = await this.db
-      .getRepository(FinanceEntry)
-      .createQueryBuilder('f')
-      .select(['f.amount', 'f.remark'])
-      .where("f.entryType = 'actual'")
-      .getMany();
-    for (const row of actuals) {
-      if (row.remark.includes('收款')) received += n(row.amount);
-      else if (row.remark.includes('付款')) paid += n(row.amount);
+    if (canOrder) {
+      const orderRow = await this.query(SalesOrder)
+        .select('COUNT(*)', 'orders')
+        .addSelect("COALESCE(SUM(CASE WHEN status != 'cancelled' THEN totalAmount ELSE 0 END), 0)", 'revenue')
+        .getRawOne<{ orders: string; revenue: string }>();
+      metrics.push({
+        key: 'erpOrders',
+        label: '订单数',
+        value: n(orderRow?.orders),
+        unit: '单',
+        path: '/business-data/orders',
+      });
+      metrics.push({
+        key: 'erpRevenue',
+        label: '营收',
+        value: Math.round(n(orderRow?.revenue) * 100) / 100,
+        unit: '元',
+        path: '/business-data/orders',
+      });
     }
-    metrics.push({
-      key: 'erpReceivable',
-      label: '应收余额',
-      value: Math.round((n(byType.get('receivable')) - received) * 100) / 100,
-      unit: '元',
-      path: '/business-data/finance',
-    });
-    metrics.push({
-      key: 'erpPayable',
-      label: '应付余额',
-      value: Math.round((n(byType.get('payable')) - paid) * 100) / 100,
-      unit: '元',
-      path: '/business-data/finance',
-    });
 
-    // 低库存：可用量 = onHand − reserved < safetyStock（且 safetyStock > 0）
-    const lowStock = await this.query(SkuInventory)
-      .where('r.safetyStock > 0')
-      .andWhere('(r.onHand - r.reserved) < r.safetyStock')
-      .getCount();
-    metrics.push({
-      key: 'erpLowStock',
-      label: '低库存 SKU',
-      value: lowStock,
-      unit: '个',
-      path: '/business-data/inventory',
-    });
+    if (canFinance) {
+      // 毛利：用下单时冻结的成本快照，不随当前采购价变化
+      const profitRow = await this.query(SalesOrderItem)
+        .innerJoin(SalesOrder, 'o', 'o.id = r.orderId AND o.status != :cancelled', {
+          cancelled: 'cancelled',
+        })
+        .select(
+          'COALESCE(SUM((r.unitPrice - r.costPriceSnapshot) * r.quantity), 0)',
+          'profit',
+        )
+        .getRawOne<{ profit: string }>();
+      metrics.push({
+        key: 'erpProfit',
+        label: '毛利',
+        value: Math.round(n(profitRow?.profit) * 100) / 100,
+        unit: '元',
+        path: '/business-data/reports',
+      });
+
+      // 财务余额：应收 − 实收、应付 − 实付（方向读 direction，旧数据回退备注前缀）
+      const financeRows = await this.db
+        .getRepository(FinanceEntry)
+        .createQueryBuilder('f')
+        .select('f.entryType', 'entryType')
+        .addSelect('COALESCE(SUM(f.amount), 0)', 'amount')
+        .groupBy('f.entryType')
+        .getRawMany<{ entryType: string; amount: string }>();
+      const byType = new Map(financeRows.map((r) => [r.entryType, n(r.amount)]));
+      let received = 0;
+      let paid = 0;
+      const actuals = await this.db
+        .getRepository(FinanceEntry)
+        .createQueryBuilder('f')
+        .select(['f.amount', 'f.direction', 'f.remark'])
+        .where("f.entryType = 'actual'")
+        .getMany();
+      for (const row of actuals) {
+        const amount = n(row.amount);
+        const direction =
+          row.direction ?? (row.remark.startsWith('收款') ? 'in' : row.remark.startsWith('付款') ? 'out' : null);
+        if (direction === 'in') received += amount;
+        else if (direction === 'out') paid += amount;
+      }
+      metrics.push({
+        key: 'erpReceivable',
+        label: '应收余额',
+        value: Math.round((n(byType.get('receivable')) - received) * 100) / 100,
+        unit: '元',
+        path: '/business-data/finance',
+      });
+      metrics.push({
+        key: 'erpPayable',
+        label: '应付余额',
+        value: Math.round((n(byType.get('payable')) - paid) * 100) / 100,
+        unit: '元',
+        path: '/business-data/finance',
+      });
+    }
+
+    if (canInventory) {
+      // 低库存：可用量 = onHand − reserved < safetyStock（且 safetyStock > 0）
+      const lowStock = await this.query(SkuInventory)
+        .where('r.safetyStock > 0')
+        .andWhere('(r.onHand - r.reserved) < r.safetyStock')
+        .getCount();
+      metrics.push({
+        key: 'erpLowStock',
+        label: '低库存 SKU',
+        value: lowStock,
+        unit: '个',
+        path: '/business-data/inventory',
+      });
+    }
 
     return {
       metrics,

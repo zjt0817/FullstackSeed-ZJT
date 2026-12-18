@@ -103,10 +103,17 @@ export class PurchaseOrderService {
     await this.orderRepo.update(id, { status: 'ordered', orderedAt: new Date() });
     const ordered = await this.get(id);
     // 应付记账（幂等：同一采购单号只记一次）
+    // 失败写入 financeError 让列表页可见；下单本身不因记账失败而回滚。
     try {
       await this.financeService?.recordPurchasePayable(ordered);
-    } catch {
-      // 记账失败不影响下单结果，财务可在流水里手工补录
+      if (ordered.financeError) {
+        await this.orderRepo.update(id, { financeError: '' });
+        ordered.financeError = '';
+      }
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await this.orderRepo.update(id, { financeError: message }).catch(() => undefined);
+      ordered.financeError = message;
     }
     // 下单即记入在途（入库时由 inbound 扣减）
     try {
@@ -214,6 +221,25 @@ export class PurchaseOrderService {
     });
   }
 
+  /**
+   * 重试应付记账（此前失败的补记）。
+   * 记账幂等，重试安全：成功清空 financeError，失败更新原因并抛错。
+   */
+  async retryFinance(id: number) {
+    const po = await this.get(id);
+    try {
+      await this.financeService?.recordPurchasePayable(po);
+      if (po.financeError) {
+        await this.orderRepo.update(id, { financeError: '' });
+      }
+      return { ...po, financeError: '' };
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await this.orderRepo.update(id, { financeError: message }).catch(() => undefined);
+      throw new BadRequestException(`应付记账重试失败：${message}`);
+    }
+  }
+
   async cancel(id: number) {
     const po = await this.get(id);
     if (po.status === 'received') {
@@ -226,8 +252,9 @@ export class PurchaseOrderService {
     if (previousStatus === 'ordered') {
       try {
         await this.financeService?.recordPurchasePayable(cancelled);
-      } catch {
-        // 冲回失败不阻断取消；对账可在流水里手工补
+      } catch (error) {
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        await this.orderRepo.update(id, { financeError: message }).catch(() => undefined);
       }
       // 已下单的单取消还要把「在途」减回来（下单时加过）
       try {

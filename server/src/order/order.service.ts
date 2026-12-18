@@ -214,15 +214,21 @@ export class OrderService {
     await this.syncInventoryForOrder(outcome.orderId, status);
 
     // 应收记账（幂等：同一订单号只记一次，重复同步只更新金额）
+    // 失败写入 financeError 字段让列表页可见，并打日志；订单本身仍然落库成功。
     try {
       const saved = await this.orderRepository.findOne({ where: { id: outcome.orderId } });
-      if (saved) await this.financeService.recordOrderReceivable(saved);
+      if (saved) {
+        await this.financeService.recordOrderReceivable(saved);
+        if (saved.financeError) {
+          await this.orderRepository.update(outcome.orderId, { financeError: '' });
+        }
+      }
     } catch (error) {
-      this.logger.warn(
-        `订单 ${platformOrderId} 应收记账失败：${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      this.logger.warn(`订单 ${platformOrderId} 应收记账失败：${message}`);
+      await this.orderRepository
+        .update(outcome.orderId, { financeError: message })
+        .catch(() => undefined);
     }
     return outcome.kind;
   }
@@ -375,5 +381,26 @@ export class OrderService {
       count: Number(row.count) || 0,
       amount: Math.round((Number(row.amount) || 0) * 100) / 100,
     }));
+  }
+
+  /**
+   * 重试某订单的应收记账。
+   *
+   * 记账本身幂等，重试安全：成功则清空 financeError；仍失败则更新失败原因。
+   */
+  async retryFinance(id: number) {
+    const order = await this.orderRepository.findOne({ where: { id } });
+    if (!order) throw new NotFoundException('订单不存在');
+    try {
+      await this.financeService.recordOrderReceivable(order);
+      if (order.financeError) {
+        await this.orderRepository.update(id, { financeError: '' });
+      }
+      return { ...order, financeError: '' };
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await this.orderRepository.update(id, { financeError: message }).catch(() => undefined);
+      throw new BadRequestException(`应收记账重试失败：${message}`);
+    }
   }
 }

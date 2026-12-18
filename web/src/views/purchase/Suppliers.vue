@@ -168,8 +168,8 @@ onMounted(() => void load());
       />
       <el-button size="small" @click="load">查询</el-button>
       <div class="po-toolbar__spacer" />
-      <Button perm="Sourcing.update" icon="Upload" @click="openImport">从 1688 采集导入</Button>
-      <Button perm="Sourcing.update" icon="Plus" @click="openCreate">新增供应商</Button>
+      <Button perm="Purchase.update" icon="Upload" @click="openImport">从 1688 采集导入</Button>
+      <Button perm="Purchase.update" icon="Plus" @click="openCreate">新增供应商</Button>
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" empty-text="还没有供应商，点「新增供应商」">

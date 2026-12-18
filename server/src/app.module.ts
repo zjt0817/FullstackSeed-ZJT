@@ -137,6 +137,15 @@ import { RuntimeModule } from './common/runtime/runtime.module';
           .min(-1)
           .max(3650)
           .default(90),
+        /**
+         * 订单定时同步间隔（分钟）。0 或负数关闭定时同步（仅保留手动同步按钮）。
+         * 默认 30 分钟；此前订单只能手动同步，不会自己进来。
+         */
+        ORDER_SYNC_INTERVAL_MINUTES: Joi.number()
+          .integer()
+          .min(-1)
+          .max(1440)
+          .default(30),
       }),
     }),
     // TypeORM 数据库模块

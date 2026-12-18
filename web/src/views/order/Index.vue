@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus';
 import PageContainer from '@/components/PageContainer.vue';
 import Button from '@/components/Button.vue';
 import {
+  exportOrders,
   getOrder,
   getOrders,
   getOrderSummary,
@@ -21,6 +22,7 @@ import {
  */
 const loading = ref(false);
 const syncing = ref(false);
+const exporting = ref(false);
 const orders = ref<SalesOrder[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -104,6 +106,26 @@ async function openDetail(row: SalesOrder) {
   }
 }
 
+async function handleExport() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const { blob, filename } = await exportOrders({
+      status: status.value || undefined,
+      keyword: keyword.value || undefined,
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+    ElMessage.success('订单明细已导出');
+  } finally {
+    exporting.value = false;
+  }
+}
+
 function search() {
   page.value = 1;
   void load();
@@ -137,7 +159,8 @@ onMounted(() => {
       <el-button size="small" @click="search">查询</el-button>
       <div class="order-toolbar__spacer" />
       <span v-if="summaryText" class="order-toolbar__summary">{{ summaryText }}</span>
-      <Button perm="Sourcing.update" icon="Refresh" :loading="syncing" @click="sync">同步订单</Button>
+      <Button perm="Order.read" icon="Download" :loading="exporting" @click="handleExport">导出</Button>
+      <Button perm="Order.update" icon="Refresh" :loading="syncing" @click="sync">同步订单</Button>
     </div>
 
     <el-table v-loading="loading" :data="orders" size="small" empty-text="还没有订单，点「同步订单」从平台拉取">
