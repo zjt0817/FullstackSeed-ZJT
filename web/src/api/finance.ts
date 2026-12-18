@@ -4,6 +4,8 @@ import request from '@/utils/request';
 export interface FinanceEntry {
   id: number;
   entryType: 'receivable' | 'payable' | 'actual' | string;
+  /** 实际收付方向：in=收款，out=付款；应收应付为空 */
+  direction?: 'in' | 'out' | null;
   refType: string;
   refId: string;
   amount: number;

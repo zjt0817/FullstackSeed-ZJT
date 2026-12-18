@@ -93,6 +93,52 @@ describe('FinanceService 纯逻辑', () => {
       });
       expect(result).toBeNull();
     });
+
+    it('已取消订单若此前记过应收 → 写负数冲回流水', async () => {
+      const { service, entryRepo } = makeService();
+      // 第一次 findOne 查原应收，第二次查冲回记录（不存在）
+      entryRepo.findOne
+        .mockResolvedValueOnce({ id: 1, amount: 99, remark: '销售订单应收' })
+        .mockResolvedValueOnce(null);
+      const result = await service.recordOrderReceivable({
+        platformOrderId: 'PO-CANCEL-1',
+        totalAmount: 99,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      const saved = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.entryType).toBe('receivable');
+      expect(saved.refId).toBe('PO-CANCEL-1:reversal');
+      expect(saved.amount).toBe(-99);
+      expect(result).toBeTruthy();
+    });
+
+    it('冲回幂等：同一取消重复同步不再写第二条冲回', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne
+        .mockResolvedValueOnce({ id: 1, amount: 99 })
+        .mockResolvedValueOnce({ id: 2, amount: -99 });
+      await service.recordOrderReceivable({
+        platformOrderId: 'PO-CANCEL-1',
+        totalAmount: 99,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      expect(entryRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('取消订单从未记过应收 → 不写冲回', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(null);
+      const result = await service.recordOrderReceivable({
+        platformOrderId: 'PO-NEVER',
+        totalAmount: 10,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      expect(result).toBeNull();
+      expect(entryRepo.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('recordPurchasePayable', () => {
@@ -122,6 +168,23 @@ describe('FinanceService 纯逻辑', () => {
       });
       expect(result).toBeNull();
     });
+
+    it('已取消采购单若此前记过应付 → 写负数冲回流水', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne
+        .mockResolvedValueOnce({ id: 1, amount: 61, remark: '采购单应付' })
+        .mockResolvedValueOnce(null);
+      await service.recordPurchasePayable({
+        poNo: 'PO-PUR-CANCEL',
+        totalAmount: 61,
+        status: 'cancelled',
+        orderedAt: null,
+      });
+      const saved = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.entryType).toBe('payable');
+      expect(saved.refId).toBe('PO-PUR-CANCEL:reversal');
+      expect(saved.amount).toBe(-61);
+    });
   });
 
   describe('recordActual', () => {
@@ -140,12 +203,52 @@ describe('FinanceService 纯逻辑', () => {
       const inEntry = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
       expect(inEntry.entryType).toBe('actual');
       expect(inEntry.refType).toBe('manual');
+      expect(inEntry.direction).toBe('in');
       expect(String(inEntry.remark)).toContain('收款');
       expect(String(inEntry.refId)).toMatch(/^manual-/);
 
       await service.recordActual({ direction: 'out', amount: 50 });
       const outEntry = entryRepo.save.mock.calls[1][0] as Record<string, unknown>;
+      expect(outEntry.direction).toBe('out');
       expect(String(outEntry.remark)).toContain('付款');
+    });
+  });
+
+  describe('对账报表按 direction 判断方向（不靠备注文字）', () => {
+    function serviceForReconciliation(actualRows: Array<Record<string, unknown>>) {
+      const entryRepo = {
+        createQueryBuilder: jest.fn(() => ({
+          select: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getRawOne: jest.fn().mockResolvedValue({ total: '0' }),
+        })),
+        find: jest.fn().mockResolvedValue(actualRows),
+      };
+      const service = new FinanceService(
+        entryRepo as never,
+        {} as never, {} as never, {} as never, {} as never,
+        {} as never, {} as never, {} as never, {} as never,
+      );
+      return service;
+    }
+
+    it('备注写「收到客户付款」但 direction=in → 仍算收款', async () => {
+      const service = serviceForReconciliation([
+        { amount: 100, direction: 'in', remark: '收款：收到客户付款' },
+      ]);
+      const report = await service.reconciliationReport();
+      expect(report.received).toBe(100);
+      expect(report.paid).toBe(0);
+    });
+
+    it('direction 为空的旧数据按备注前缀回退（收款开头=收款）', async () => {
+      const service = serviceForReconciliation([
+        { amount: 30, direction: null, remark: '收款：旧数据' },
+        { amount: 20, direction: null, remark: '付款：旧数据' },
+      ]);
+      const report = await service.reconciliationReport();
+      expect(report.received).toBe(30);
+      expect(report.paid).toBe(20);
     });
   });
 

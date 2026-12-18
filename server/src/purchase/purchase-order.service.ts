@@ -10,6 +10,7 @@ import {
 } from './dto/purchase.dto';
 import { InventoryService } from '../inventory/inventory.service';
 import { FinanceService } from '../finance/finance.service';
+import { ProductSku } from '../product-catalog/entities/product-sku.entity';
 
 /**
  * 采购单（ERP 阶段四）。
@@ -107,6 +108,12 @@ export class PurchaseOrderService {
     } catch {
       // 记账失败不影响下单结果，财务可在流水里手工补录
     }
+    // 下单即记入在途（入库时由 inbound 扣减）
+    try {
+      await this.addInTransitForOrder(ordered);
+    } catch {
+      // 在途记录失败不影响下单；库存页可人工调整
+    }
     return ordered;
   }
 
@@ -171,6 +178,20 @@ export class PurchaseOrderService {
         });
         item.receivedQty = Number(item.receivedQty) + quantity;
         await itemRepo.save(item);
+
+        // 同步 SKU 成本价：采购入库的单价就是当前真实采购成本。
+        // 不更新的话 product_skus.costPrice 会长期停留在手填的旧值，
+        // 毛利报表（用当前成本算的部分）就会失真。
+        // 成本为 0 的行不覆盖（避免把已填的成本冲成 0）。
+        const unitCost = Number(item.unitCost) || 0;
+        if (unitCost > 0) {
+          const skuRepo = manager.getRepository(ProductSku);
+          const sku = await skuRepo.findOne({ where: { skuCode: item.skuCode } });
+          if (sku && Number(sku.costPrice) !== unitCost) {
+            sku.costPrice = unitCost;
+            await skuRepo.save(sku);
+          }
+        }
       }
 
       // 是否全部收满
@@ -198,7 +219,54 @@ export class PurchaseOrderService {
     if (po.status === 'received') {
       throw new BadRequestException('已入库的采购单不能取消');
     }
+    const previousStatus = po.status;
     await this.orderRepo.update(id, { status: 'cancelled' });
-    return this.get(id);
+    const cancelled = await this.get(id);
+    // 已下单的单取消要冲回应付；草稿从未记过应付，无需处理
+    if (previousStatus === 'ordered') {
+      try {
+        await this.financeService?.recordPurchasePayable(cancelled);
+      } catch {
+        // 冲回失败不阻断取消；对账可在流水里手工补
+      }
+      // 已下单的单取消还要把「在途」减回来（下单时加过）
+      try {
+        await this.releaseInTransitForOrder(cancelled);
+      } catch {
+        // 在途冲回失败不阻断取消
+      }
+    }
+    return cancelled;
+  }
+
+  /**
+   * 下单时把明细数量记入在途（inTransit += qty）。
+   * 在途 = 已采购未到货，入库时才从在途转到在库。
+   */
+  private async addInTransitForOrder(po: { poNo: string; warehouse: string; items: PurchaseOrderItem[] }) {
+    for (const item of po.items) {
+      const quantity = Number(item.quantity) || 0;
+      if (quantity <= 0) continue;
+      await this.inventoryService.addInTransit({
+        skuCode: item.skuCode,
+        warehouse: po.warehouse || 'default',
+        quantity,
+        refId: po.poNo,
+      });
+    }
+  }
+
+  /** 取消已下单的采购单：把先前记入的在途数量减回来 */
+  private async releaseInTransitForOrder(po: { poNo: string; warehouse: string; items: PurchaseOrderItem[] }) {
+    for (const item of po.items) {
+      const remaining = Number(item.quantity) - Number(item.receivedQty);
+      if (remaining <= 0) continue;
+      await this.inventoryService.reduceInTransit({
+        skuCode: item.skuCode,
+        warehouse: po.warehouse || 'default',
+        quantity: remaining,
+        refId: po.poNo,
+      });
+    }
   }
 }

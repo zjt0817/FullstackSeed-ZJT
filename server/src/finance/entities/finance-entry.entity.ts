@@ -27,6 +27,15 @@ export class FinanceEntry {
   @Column({ type: 'varchar', length: 20 })
   entryType: string;
 
+  /**
+   * 实际收/付的方向：in=收款，out=付款；应收应付行留空。
+   *
+   * 不再用 remark 文字判断 —— 备注里带「收款」二字不代表方向，
+   * 用户填「收到客户付款」曾被误判成付款，对账余额跟着错。
+   */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  direction: 'in' | 'out' | null;
+
   /** order | purchase | manual */
   @Column({ type: 'varchar', length: 20 })
   refType: string;

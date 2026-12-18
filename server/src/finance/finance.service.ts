@@ -53,15 +53,44 @@ export class FinanceService {
 
   /**
    * 销售订单应收（幂等）。
+   *
    * 同一订单重复同步只更新金额，不重复插入。
-   * 取消的订单不记应收（或冲回），这里：状态为 cancelled 时不生成。
+   * 取消的订单：**冲回**（写一条负数的 receivable 冲正流水），而不是留着不管。
+   * 以前这里 `if (cancelled) return null` —— 取消 10 单后应收合计仍然多出 10 单的钱。
+   *
+   * 冲回用同一唯一键下的另一条 refId（`<订单号>:reversal`），
+   * 不删原记录：财务流水只追加，保留「收过再冲回」的痕迹。
    */
   async recordOrderReceivable(order: Pick<SalesOrder, 'platformOrderId' | 'totalAmount' | 'status' | 'orderedAt'>) {
-    if (order.status === 'cancelled') return null;
+    const amount = Math.round(Number(order.totalAmount || 0) * 100) / 100;
+
+    if (order.status === 'cancelled') {
+      const existing = await this.entryRepo.findOne({
+        where: { entryType: 'receivable', refType: 'order', refId: order.platformOrderId },
+      });
+      if (!existing) return null;
+      // 冲回已记的应收：写负数流水，金额等于原应收
+      const reversalRefId = `${order.platformOrderId}:reversal`;
+      const reversal = await this.entryRepo.findOne({
+        where: { entryType: 'receivable', refType: 'order', refId: reversalRefId },
+      });
+      if (reversal) return reversal;
+      return this.entryRepo.save(
+        this.entryRepo.create({
+          entryType: 'receivable',
+          refType: 'order',
+          refId: reversalRefId,
+          amount: -Math.abs(Number(existing.amount) || 0),
+          currency: 'CNY',
+          occurredAt: order.orderedAt ?? new Date(),
+          remark: '订单取消冲回应收',
+        }),
+      );
+    }
+
     const existing = await this.entryRepo.findOne({
       where: { entryType: 'receivable', refType: 'order', refId: order.platformOrderId },
     });
-    const amount = Math.round(Number(order.totalAmount || 0) * 100) / 100;
     if (existing) {
       if (Number(existing.amount) !== amount) {
         existing.amount = amount;
@@ -82,13 +111,41 @@ export class FinanceService {
     );
   }
 
-  /** 采购单应付（幂等）。已取消的采购单不记应付。 */
+  /**
+   * 采购单应付（幂等）。
+   *
+   * 已取消的采购单同样冲回（写一条负数 payable 流水），
+   * 否则「已下单未入库 → 取消」后应付余额里还挂着这笔钱。
+   */
   async recordPurchasePayable(po: Pick<PurchaseOrder, 'poNo' | 'totalAmount' | 'status' | 'orderedAt'>) {
-    if (po.status === 'cancelled') return null;
+    const amount = Math.round(Number(po.totalAmount || 0) * 100) / 100;
+
+    if (po.status === 'cancelled') {
+      const existing = await this.entryRepo.findOne({
+        where: { entryType: 'payable', refType: 'purchase', refId: po.poNo },
+      });
+      if (!existing) return null;
+      const reversalRefId = `${po.poNo}:reversal`;
+      const reversal = await this.entryRepo.findOne({
+        where: { entryType: 'payable', refType: 'purchase', refId: reversalRefId },
+      });
+      if (reversal) return reversal;
+      return this.entryRepo.save(
+        this.entryRepo.create({
+          entryType: 'payable',
+          refType: 'purchase',
+          refId: reversalRefId,
+          amount: -Math.abs(Number(existing.amount) || 0),
+          currency: 'CNY',
+          occurredAt: po.orderedAt ?? new Date(),
+          remark: '采购单取消冲回应付',
+        }),
+      );
+    }
+
     const existing = await this.entryRepo.findOne({
       where: { entryType: 'payable', refType: 'purchase', refId: po.poNo },
     });
-    const amount = Math.round(Number(po.totalAmount || 0) * 100) / 100;
     if (existing) {
       if (Number(existing.amount) !== amount) {
         existing.amount = amount;
@@ -124,6 +181,7 @@ export class FinanceService {
     return this.entryRepo.save(
       this.entryRepo.create({
         entryType: 'actual',
+        direction: input.direction,
         refType: 'manual',
         refId,
         amount: Math.round(amount * 100) / 100,
@@ -207,9 +265,13 @@ export class FinanceService {
 
   /**
    * 对账报表：
-   * - 应收合计（receivable）与实收（actual 中 remark 含「收款」的）；
-   * - 应付合计（payable）与实付（actual 中 remark 含「付款」的）；
+   * - 应收合计（receivable）与实收（actual 且 direction=in）；
+   * - 应付合计（payable）与实付（actual 且 direction=out）；
    * - 应收余额 = 应收 − 实收，应付余额 = 应付 − 实付。
+   *
+   * 方向读 direction 字段，不再看备注文字 —— 备注是用户自由输入，
+   * 「收到客户付款」这类句子以前会被误判成付款。历史数据没 direction 时
+   * 才回退到旧的备注前缀规则。
    */
   async reconciliationReport() {
     const sumBy = async (entryType: string) => {
@@ -228,8 +290,11 @@ export class FinanceService {
     let paid = 0;
     for (const row of actualRows) {
       const amount = Number(row.amount) || 0;
-      if (row.remark.includes('收款')) received += amount;
-      else if (row.remark.includes('付款')) paid += amount;
+      // 优先用方向字段；为空时回退旧数据的前缀规则
+      const direction =
+        row.direction ?? (row.remark.startsWith('收款') ? 'in' : row.remark.startsWith('付款') ? 'out' : null);
+      if (direction === 'in') received += amount;
+      else if (direction === 'out') paid += amount;
     }
     received = Math.round(received * 100) / 100;
     paid = Math.round(paid * 100) / 100;

@@ -97,6 +97,11 @@ export class InventoryService {
       const repo = manager.getRepository(SkuInventory);
       const row = await this.ensureRow(repo, input.skuCode, warehouse);
       row.onHand = Number(row.onHand) + quantity;
+      // 采购到货：在途同时减少（收货前记入的 inTransit）。
+      // 只在实际有在途时才减，且不低于 0 —— 人工直接入库没有在途。
+      if (type === 'purchase_in') {
+        row.inTransit = Math.max(Number(row.inTransit) - quantity, 0);
+      }
       await repo.save(row);
       await manager.getRepository(InventoryMovement).save({
         skuCode: input.skuCode,
@@ -113,6 +118,72 @@ export class InventoryService {
     return input.manager
       ? run(input.manager)
       : this.dataSource.transaction(run);
+  }
+
+  /**
+   * 采购下单：记入在途（inTransit += qty）。
+   * 在途 = 已采购未到货，入库时由 inbound 扣减。
+   */
+  async addInTransit(input: {
+    skuCode: string;
+    warehouse?: string;
+    quantity: number;
+    refId?: string;
+  }) {
+    const quantity = Number(input.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new BadRequestException('在途数量必须是正整数');
+    }
+    const warehouse = input.warehouse?.trim() || 'default';
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(SkuInventory);
+      const row = await this.ensureRow(repo, input.skuCode, warehouse);
+      row.inTransit = Number(row.inTransit) + quantity;
+      await repo.save(row);
+      await manager.getRepository(InventoryMovement).save({
+        skuCode: input.skuCode,
+        warehouse,
+        delta: 0,
+        type: 'purchase_transit',
+        refId: input.refId ?? '',
+        note: '采购下单记在途',
+        operator: 'system',
+      });
+      return row;
+    });
+  }
+
+  /**
+   * 采购单取消：把尚未到货的在途数量减回来（不低于 0）。
+   */
+  async reduceInTransit(input: {
+    skuCode: string;
+    warehouse?: string;
+    quantity: number;
+    refId?: string;
+  }) {
+    const quantity = Number(input.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new BadRequestException('在途数量必须是正整数');
+    }
+    const warehouse = input.warehouse?.trim() || 'default';
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(SkuInventory);
+      const row = await repo.findOne({ where: { skuCode: input.skuCode, warehouse } });
+      if (!row) return null;
+      row.inTransit = Math.max(Number(row.inTransit) - quantity, 0);
+      await repo.save(row);
+      await manager.getRepository(InventoryMovement).save({
+        skuCode: input.skuCode,
+        warehouse,
+        delta: 0,
+        type: 'purchase_transit_cancel',
+        refId: input.refId ?? '',
+        note: '采购取消减在途',
+        operator: 'system',
+      });
+      return row;
+    });
   }
 
   /**

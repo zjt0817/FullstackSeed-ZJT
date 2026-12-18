@@ -107,6 +107,13 @@ onMounted(() => void load());
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="方向" width="90">
+        <template #default="{ row }">
+          <el-tag v-if="row.direction === 'in'" type="success" size="small">收款</el-tag>
+          <el-tag v-else-if="row.direction === 'out'" type="warning" size="small">付款</el-tag>
+          <span v-else>—</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="refId" label="关联单号" min-width="170" />
       <el-table-column label="金额" width="120">
         <template #default="{ row }">¥{{ Number(row.amount).toFixed(2) }}</template>

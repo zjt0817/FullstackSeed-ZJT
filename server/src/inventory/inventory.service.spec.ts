@@ -116,4 +116,75 @@ describe('InventoryService 纯逻辑', () => {
       );
     });
   });
+
+  describe('在途 inTransit 联动', () => {
+    function inventoryServiceWithRow(row: Record<string, number>) {
+      const saved: Array<Record<string, number>> = [];
+      const fakeInventoryRepo = {
+        findOne: jest.fn(async () => row),
+        save: jest.fn(async (r: Record<string, number>) => {
+          saved.push({ ...r });
+          return r;
+        }),
+        create: jest.fn((v: Record<string, number>) => v),
+      };
+      const fakeMovements = { save: jest.fn().mockResolvedValue({}) };
+      const dataSource = {
+        transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+          cb({
+            getRepository: (entity: { name?: string }) =>
+              entity?.name === 'InventoryMovement' ? fakeMovements : fakeInventoryRepo,
+          }),
+        ),
+      };
+      const service = new InventoryService(
+        fakeInventoryRepo as never,
+        fakeMovements as never,
+        {} as never,
+        dataSource as never,
+      );
+      return { service, saved, fakeMovements, fakeInventoryRepo };
+    }
+
+    it('采购入库（purchase_in）同时扣减在途', async () => {
+      const { service, saved } = inventoryServiceWithRow({
+        skuCode: 'S1', warehouse: 'default', onHand: 10, reserved: 0, inTransit: 20, safetyStock: 0,
+      });
+      await service.inbound({ skuCode: 'S1', quantity: 8, type: 'purchase_in' });
+      expect(saved[0].onHand).toBe(18);
+      expect(saved[0].inTransit).toBe(12);
+    });
+
+    it('在途不会减成负数（人工入库无在途时保持 0）', async () => {
+      const { service, saved } = inventoryServiceWithRow({
+        skuCode: 'S1', warehouse: 'default', onHand: 0, reserved: 0, inTransit: 3, safetyStock: 0,
+      });
+      await service.inbound({ skuCode: 'S1', quantity: 10, type: 'purchase_in' });
+      expect(saved[0].inTransit).toBe(0);
+    });
+
+    it('人工调整入库不动在途', async () => {
+      const { service, saved } = inventoryServiceWithRow({
+        skuCode: 'S1', warehouse: 'default', onHand: 0, reserved: 0, inTransit: 20, safetyStock: 0,
+      });
+      await service.inbound({ skuCode: 'S1', quantity: 5, type: 'manual_adjust' });
+      expect(saved[0].inTransit).toBe(20);
+    });
+
+    it('采购下单记在途（addInTransit）', async () => {
+      const { service, saved } = inventoryServiceWithRow({
+        skuCode: 'S1', warehouse: 'default', onHand: 0, reserved: 0, inTransit: 0, safetyStock: 0,
+      });
+      await service.addInTransit({ skuCode: 'S1', quantity: 10, refId: 'PO-1' });
+      expect(saved[0].inTransit).toBe(10);
+    });
+
+    it('采购取消减在途，不低于 0', async () => {
+      const { service, saved } = inventoryServiceWithRow({
+        skuCode: 'S1', warehouse: 'default', onHand: 0, reserved: 0, inTransit: 4, safetyStock: 0,
+      });
+      await service.reduceInTransit({ skuCode: 'S1', quantity: 10, refId: 'PO-1' });
+      expect(saved[0].inTransit).toBe(0);
+    });
+  });
 });

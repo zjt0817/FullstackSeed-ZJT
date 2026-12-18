@@ -149,6 +149,160 @@ describe('PurchaseOrderService 纯逻辑', () => {
     expect(orderRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: 'received' }));
   });
 
+  it('标记下单：记应付、记在途', async () => {
+    const operations: string[] = [];
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'draft', poNo: 'PO-1', warehouse: 'default',
+      }),
+      update: jest.fn(async () => {
+        operations.push('update:ordered');
+      }),
+    };
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue([
+        { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 0 },
+        { id: 12, skuCode: 'SKU-B', quantity: 3, receivedQty: 0 },
+      ]),
+    };
+    const financeService = {
+      recordPurchasePayable: jest.fn(async () => {
+        operations.push('payable');
+      }),
+    };
+    const inventoryService = {
+      inbound: jest.fn(),
+      addInTransit: jest.fn(async () => {
+        operations.push('inTransit');
+      }),
+    };
+    // get() 在 update 之后取状态，用可变状态模拟
+    let status = 'draft';
+    orderRepo.findOne = jest.fn(async () => ({
+      id: 1, status, poNo: 'PO-1', warehouse: 'default',
+    }));
+    orderRepo.update = jest.fn(async (_id: number, patch: { status?: string }) => {
+      status = patch.status ?? status;
+      operations.push('update:ordered');
+    });
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      {} as never,
+      financeService as never,
+    );
+    await service.markOrdered(1);
+    expect(financeService.recordPurchasePayable).toHaveBeenCalled();
+    expect(inventoryService.addInTransit).toHaveBeenCalledWith(
+      expect.objectContaining({ skuCode: 'SKU-A', quantity: 10, refId: 'PO-1' }),
+    );
+    expect(inventoryService.addInTransit).toHaveBeenCalledWith(
+      expect.objectContaining({ skuCode: 'SKU-B', quantity: 3 }),
+    );
+  });
+
+  it('取消已下单的采购单：冲回应付、减在途', async () => {
+    let status = 'ordered';
+    const orderRepo = {
+      findOne: jest.fn(async () => ({
+        id: 1, status, poNo: 'PO-X', warehouse: 'default',
+      })),
+      update: jest.fn(async (_id: number, patch: { status?: string }) => {
+        status = patch.status ?? status;
+      }),
+    };
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue([
+        { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 4 },
+      ]),
+    };
+    const financeService = { recordPurchasePayable: jest.fn() };
+    const inventoryService = { reduceInTransit: jest.fn() };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      {} as never,
+      financeService as never,
+    );
+    await service.cancel(1);
+    expect(financeService.recordPurchasePayable).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'cancelled' }),
+    );
+    // 在途只减尚未到货的部分（10 − 4 = 6）
+    expect(inventoryService.reduceInTransit).toHaveBeenCalledWith(
+      expect.objectContaining({ skuCode: 'SKU-A', quantity: 6, refId: 'PO-X' }),
+    );
+  });
+
+  it('取消草稿单：从未记过应付与在途，不冲回', async () => {
+    let status = 'draft';
+    const orderRepo = {
+      findOne: jest.fn(async () => ({
+        id: 1, status, poNo: 'PO-D', warehouse: 'default',
+      })),
+      update: jest.fn(async (_id: number, patch: { status?: string }) => {
+        status = patch.status ?? status;
+      }),
+    };
+    const financeService = { recordPurchasePayable: jest.fn() };
+    const inventoryService = { reduceInTransit: jest.fn() };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      inventoryService as never,
+      {} as never,
+      financeService as never,
+    );
+    await service.cancel(1);
+    expect(financeService.recordPurchasePayable).not.toHaveBeenCalled();
+    expect(inventoryService.reduceInTransit).not.toHaveBeenCalled();
+  });
+
+  it('入库后把 SKU 的 costPrice 更新为本次采购单价', async () => {
+    const orderRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, status: 'ordered', poNo: 'PO-COST', warehouse: 'default',
+      }),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
+    const items = [
+      { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 0, unitCost: 7.5 },
+    ];
+    const itemRepo = {
+      find: jest.fn().mockResolvedValue(items),
+      save: jest.fn(async (item: { receivedQty: number }) => item),
+    };
+    const sku = { skuCode: 'SKU-A', costPrice: 10 };
+    const skuRepo = {
+      findOne: jest.fn(async () => sku),
+      save: jest.fn(async (value: { costPrice: number }) => value),
+    };
+    const inventoryService = { inbound: jest.fn().mockResolvedValue({}) };
+    const dataSource = {
+      transaction: jest.fn(async (cb: (m: unknown) => unknown) =>
+        cb({
+          getRepository: (entity: { name?: string }) => {
+            if (entity?.name === 'PurchaseOrderItem') return itemRepo;
+            if (entity?.name === 'ProductSku') return skuRepo;
+            return orderRepo;
+          },
+        }),
+      ),
+    };
+    const service = new PurchaseOrderService(
+      orderRepo as never,
+      itemRepo as never,
+      inventoryService as never,
+      dataSource as never,
+    );
+    await service.receive(1, {});
+    expect(skuRepo.findOne).toHaveBeenCalledWith({ where: { skuCode: 'SKU-A' } });
+    expect(skuRepo.save).toHaveBeenCalled();
+    expect(sku.costPrice).toBe(7.5);
+  });
+
   it('超收：请求入库数量超过剩余 → 拒绝，且不写库存', async () => {
     const orderRepo = {
       findOne: jest.fn().mockResolvedValue({
