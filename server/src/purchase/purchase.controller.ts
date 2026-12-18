@@ -26,6 +26,21 @@ export class SupplierController {
     return this.service.list(query);
   }
 
+  // 注意：固定路径必须放在 :id 之前，否则 'candidates' 会被当成 id 解析。
+  @Get('candidates')
+  @RequirePermissions('Sourcing.read')
+  @ApiOperation({ summary: '从 1688 采集记录提取候选供应商（不入库，供用户确认）' })
+  candidates() {
+    return this.service.candidatesFromCollected();
+  }
+
+  @Post('import-candidates')
+  @RequirePermissions('Sourcing.update')
+  @ApiOperation({ summary: '批量导入勾选的候选供应商（按名字去重，跳过已存在）' })
+  importCandidates(@Body() dto: { names?: string[] }) {
+    return this.service.importCandidates(Array.isArray(dto?.names) ? dto.names : []);
+  }
+
   @Get(':id')
   @RequirePermissions('Sourcing.read')
   @ApiOperation({ summary: '供应商详情' })

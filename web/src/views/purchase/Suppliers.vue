@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import PageContainer from '@/components/PageContainer.vue';
 import Button from '@/components/Button.vue';
 import {
   createSupplier,
   deleteSupplier,
+  getSupplierCandidates,
   getSuppliers,
+  importSupplierCandidates,
   updateSupplier,
   type Supplier,
+  type SupplierCandidate,
 } from '@/api/purchase';
 
 /** 供应商页（ERP 阶段四）：主档维护，供采购单选择。 */
@@ -96,6 +99,58 @@ async function remove(row: Supplier) {
   await load();
 }
 
+// --- 从 1688 采集记录导入候选 ---
+// 采集数据较脏，先给用户确认候选列表，勾选后再导入；不自动入库。
+const importVisible = ref(false);
+const importLoading = ref(false);
+const importing = ref(false);
+const candidates = ref<SupplierCandidate[]>([]);
+const selectedCandidates = ref<string[]>([]);
+
+const candidateTableRef = ref<{
+  toggleRowSelection: (row: SupplierCandidate, selected: boolean) => void;
+}>();
+
+async function openImport() {
+  importVisible.value = true;
+  importLoading.value = true;
+  selectedCandidates.value = [];
+  try {
+    candidates.value = (await getSupplierCandidates()) ?? [];
+    // 默认只勾选高置信度（来自明确卖家字段）且未存在的；
+    // 低置信度的商品标题必须由用户核对后手动勾选
+    await nextTick();
+    for (const row of candidates.value) {
+      if (row.confidence === 'high' && !row.alreadyExists) {
+        candidateTableRef.value?.toggleRowSelection(row, true);
+      }
+    }
+  } catch {
+    candidates.value = [];
+  } finally {
+    importLoading.value = false;
+  }
+}
+
+function openSample(row: SupplierCandidate) {
+  if (row.sampleDetailUrl) window.open(row.sampleDetailUrl, '_blank', 'noopener');
+}
+
+async function submitImport() {
+  if (importing.value || !selectedCandidates.value.length) return;
+  importing.value = true;
+  try {
+    const result = await importSupplierCandidates(selectedCandidates.value);
+    ElMessage.success(
+      `导入完成：新建 ${result.created}，已存在 ${result.existing}，跳过 ${result.skipped}`,
+    );
+    importVisible.value = false;
+    await load();
+  } finally {
+    importing.value = false;
+  }
+}
+
 onMounted(() => void load());
 </script>
 
@@ -113,6 +168,7 @@ onMounted(() => void load());
       />
       <el-button size="small" @click="load">查询</el-button>
       <div class="po-toolbar__spacer" />
+      <Button perm="Sourcing.update" icon="Upload" @click="openImport">从 1688 采集导入</Button>
       <Button perm="Sourcing.update" icon="Plus" @click="openCreate">新增供应商</Button>
     </div>
 
@@ -166,6 +222,59 @@ onMounted(() => void load());
         <el-button size="small" type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 从 1688 采集记录导入候选供应商 -->
+    <el-dialog v-model="importVisible" title="从 1688 采集导入供应商" width="720px">
+      <p class="import-hint">
+        从采集记录里按名称去重提取，勾选后导入。已存在的会跳过，不会重复建档。
+        <b>「待确认」来自商品标题、可能是商品名而非公司名，请核对后再勾选。</b>
+      </p>
+      <el-table
+        ref="candidateTableRef"
+        v-loading="importLoading"
+        :data="candidates"
+        size="small"
+        max-height="420"
+        empty-text="采集记录里没有识别出可用的供应商名称"
+        @selection-change="selectedCandidates = $event.map((r: SupplierCandidate) => r.name)"
+      >
+        <el-table-column type="selection" width="44" :selectable="(row: SupplierCandidate) => !row.alreadyExists" />
+        <el-table-column prop="name" label="名称" min-width="220" />
+        <el-table-column prop="productCount" label="采集到商品数" width="110" />
+        <el-table-column label="来源" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.confidence === 'high'" type="success" size="small">卖家字段</el-tag>
+            <el-tag v-else type="warning" size="small">待确认</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="alibabaSellerId" label="卖家 ID" min-width="140">
+          <template #default="{ row }">{{ row.alibabaSellerId || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.alreadyExists" type="info" size="small">已存在</el-tag>
+            <el-tag v-else type="success" size="small">可导入</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="样本链接" width="90">
+          <template #default="{ row }">
+            <el-button v-if="row.sampleDetailUrl" link type="primary" size="small" @click="openSample(row)">查看</el-button>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <span class="import-selected">已选 {{ selectedCandidates.length }} 个</span>
+        <el-button size="small" @click="importVisible = false">取消</el-button>
+        <el-button
+          size="small"
+          type="primary"
+          :loading="importing"
+          :disabled="!selectedCandidates.length"
+          @click="submitImport"
+        >导入选中</el-button>
+      </template>
+    </el-dialog>
   </PageContainer>
 </template>
 
@@ -178,5 +287,15 @@ onMounted(() => void load());
 }
 .po-toolbar__spacer {
   flex: 1;
+}
+.import-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.import-selected {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

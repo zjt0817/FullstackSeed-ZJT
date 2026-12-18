@@ -21,6 +21,29 @@ test('供应商表单含名称/联系人/评级/账期', () => {
   assert.match(suppliers, /账期/);
 });
 
+test('供应商页有从 1688 采集导入入口与候选确认流程', () => {
+  assert.match(suppliers, /从 1688 采集导入/);
+  assert.match(suppliers, /getSupplierCandidates/);
+  assert.match(suppliers, /importSupplierCandidates/);
+  assert.match(suppliers, /已存在的会跳过/);
+});
+
+test('导入候选列表勾选后可导入，已存在的不可选', () => {
+  assert.match(suppliers, /selectedCandidates/);
+  assert.match(suppliers, /type="selection"/);
+  assert.match(suppliers, /alreadyExists/);
+  assert.match(suppliers, /导入选中/);
+  // 已存在的候选禁用勾选，避免重复建档
+  assert.match(suppliers, /selectable=.*alreadyExists/);
+});
+
+test('低置信度候选默认不勾选并提示人工确认', () => {
+  assert.match(suppliers, /confidence === 'high'/);
+  assert.match(suppliers, /toggleRowSelection/);
+  assert.match(suppliers, /待确认/);
+  assert.match(suppliers, /请核对后再勾选/);
+});
+
 test('采购单页有新建、下单、入库、取消操作', () => {
   assert.match(orders, /createPurchaseOrder/);
   assert.match(orders, /markPurchaseOrdered/);

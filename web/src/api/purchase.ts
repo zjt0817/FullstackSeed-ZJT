@@ -41,6 +41,29 @@ export function deleteSupplier(id: number) {
   return request.delete<unknown, { id: number }>(`/suppliers/${id}`);
 }
 
+/** 从 1688 采集记录提取的候选供应商（未入库） */
+export interface SupplierCandidate {
+  name: string;
+  alibabaSellerId: string | null;
+  productCount: number;
+  sampleOfferId: string | null;
+  sampleDetailUrl: string | null;
+  /** high=明确卖家字段；low=来自商品标题，需人工确认 */
+  confidence: 'high' | 'low';
+  alreadyExists: boolean;
+}
+
+export function getSupplierCandidates() {
+  return request.get<unknown, SupplierCandidate[]>('/suppliers/candidates');
+}
+
+export function importSupplierCandidates(names: string[]) {
+  return request.post<
+    unknown,
+    { created: number; skipped: number; existing: number; createdNames: string[] }
+  >('/suppliers/import-candidates', { names });
+}
+
 export interface PurchaseOrderItem {
   id: number;
   poId: number;

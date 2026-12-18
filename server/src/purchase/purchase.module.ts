@@ -8,10 +8,11 @@ import { PurchaseOrderService } from './purchase-order.service';
 import { SupplierController, PurchaseOrderController } from './purchase.controller';
 import { InventoryModule } from '../inventory/inventory.module';
 import { FinanceModule } from '../finance/finance.module';
+import { Ali1688CollectedProduct } from '../channels/alibaba1688/entities/ali1688-collected-product.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Supplier, PurchaseOrder, PurchaseOrderItem]),
+    TypeOrmModule.forFeature([Supplier, PurchaseOrder, PurchaseOrderItem, Ali1688CollectedProduct]),
     InventoryModule,
     FinanceModule,
   ],
