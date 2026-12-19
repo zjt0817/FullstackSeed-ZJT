@@ -434,6 +434,15 @@ const BASE_SEED_MENUS: SeedMenu[] = [
     isSystem: true,
     parentPath: '/business-data',
     reconcile: true,
+  },  {
+    name: '库存盘点',
+    path: '/business-data/inventory-stocktakes',
+    icon: 'List',
+    sort: 45,
+    permissionCode: 'Inventory.read',
+    isSystem: true,
+    parentPath: '/business-data',
+    reconcile: true,
   },
   {
     name: '供应商',

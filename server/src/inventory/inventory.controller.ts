@@ -1,13 +1,19 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { InventoryService } from './inventory.service';
+import { StocktakeService } from './stocktake.service';
 
 @ApiTags('Inventory')
 @ApiBearerAuth()
 @Controller('inventory')
 export class InventoryController {
-  constructor(private readonly inventoryService: InventoryService) {}
+  constructor(
+    private readonly inventoryService: InventoryService,
+    private readonly stocktakeService: StocktakeService,
+  ) {}
 
   @Get()
   @RequirePermissions('Inventory.read')
@@ -67,6 +73,70 @@ export class InventoryController {
       body.warehouse?.trim() || 'default',
       body.safetyStock,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 库存盘点（方向二）
+  // ---------------------------------------------------------------------------
+
+  @Get('stocktakes')
+  @RequirePermissions('Inventory.read')
+  @ApiOperation({ summary: '盘点单列表' })
+  stocktakeList(
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.stocktakeService.list({
+      status,
+      page: Number(page) || 1,
+      pageSize: Number(pageSize) || 10,
+    });
+  }
+
+  @Post('stocktakes')
+  @RequirePermissions('Inventory.update')
+  @ApiOperation({ summary: '新建盘点单（快照当前在库；不传 skuCodes 则盘该仓库全部 SKU）' })
+  createStocktake(
+    @Body()
+    body: { code?: string; warehouse?: string; remark?: string; skuCodes?: string[] },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.stocktakeService.create({
+      ...(body ?? {}),
+      createdBy: user?.username ?? '',
+    });
+  }
+
+  @Get('stocktakes/:id')
+  @RequirePermissions('Inventory.read')
+  @ApiOperation({ summary: '盘点单详情（含明细）' })
+  getStocktake(@Param('id', ParseIntPipe) id: number) {
+    return this.stocktakeService.get(id);
+  }
+
+  @Post('stocktakes/:id/counts')
+  @RequirePermissions('Inventory.update')
+  @ApiOperation({ summary: '录入实盘数量（可多次保存，仅草稿状态）' })
+  setStocktakeCounts(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { items?: Array<{ itemId: number; countedQty: number }> },
+  ) {
+    return this.stocktakeService.setCounts(id, Array.isArray(body?.items) ? body.items : []);
+  }
+
+  @Post('stocktakes/:id/post')
+  @RequirePermissions('Inventory.update')
+  @ApiOperation({ summary: '过账：按差异写库存流水并更新在库（不可重复过账）' })
+  postStocktake(@Param('id', ParseIntPipe) id: number) {
+    return this.stocktakeService.post(id);
+  }
+
+  @Post('stocktakes/:id/cancel')
+  @RequirePermissions('Inventory.update')
+  @ApiOperation({ summary: '取消盘点单（仅草稿状态）' })
+  cancelStocktake(@Param('id', ParseIntPipe) id: number) {
+    return this.stocktakeService.cancel(id);
   }
 
   @Get(':skuCode/movements')

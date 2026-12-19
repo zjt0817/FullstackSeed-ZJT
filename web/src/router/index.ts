@@ -315,6 +315,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import("@/views/inventory/Index.vue"),
         meta: { title: "库存", permission: "Inventory.read" },
       },      {
+        path: "business-data/inventory-stocktakes",
+        name: "business-data-inventory-stocktakes",
+        component: () => import("@/views/inventory/Stocktakes.vue"),
+        meta: { title: "库存盘点", permission: "Inventory.read" },
+      },      {
         path: "business-data/suppliers",
         name: "business-data-suppliers",
         component: () => import("@/views/purchase/Suppliers.vue"),

@@ -77,3 +77,60 @@ export function reconcileInventory(skuCode: string, warehouse = 'default') {
     { skuCode: string; warehouse: string; onHand: number; computedFromMovements: number; diff: number }
   >(`/inventory/${encodeURIComponent(skuCode)}/reconcile`, { params: { warehouse } });
 }
+
+/** 库存盘点单（方向二） */
+export interface StocktakeItem {
+  id: number;
+  stocktakeId: number;
+  skuCode: string;
+  systemQty: number;
+  countedQty: number | null;
+  diff: number;
+}
+
+export interface Stocktake {
+  id: number;
+  code: string;
+  warehouse: string;
+  status: 'draft' | 'posted' | 'cancelled' | string;
+  remark: string;
+  createdBy: string;
+  postedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  items?: StocktakeItem[];
+}
+
+export function getStocktakes(params: { status?: string; page?: number; pageSize?: number } = {}) {
+  return request.get<unknown, { list: Stocktake[]; total: number }>('/inventory/stocktakes', {
+    params,
+  });
+}
+
+export function getStocktake(id: number) {
+  return request.get<unknown, Stocktake & { items: StocktakeItem[] }>(`/inventory/stocktakes/${id}`);
+}
+
+export function createStocktake(data: {
+  code?: string;
+  warehouse?: string;
+  remark?: string;
+  skuCodes?: string[];
+}) {
+  return request.post<unknown, Stocktake>('/inventory/stocktakes', data);
+}
+
+export function setStocktakeCounts(
+  id: number,
+  items: Array<{ itemId: number; countedQty: number }>,
+) {
+  return request.post<unknown, Stocktake>(`/inventory/stocktakes/${id}/counts`, { items });
+}
+
+export function postStocktake(id: number) {
+  return request.post<unknown, Stocktake>(`/inventory/stocktakes/${id}/post`);
+}
+
+export function cancelStocktake(id: number) {
+  return request.post<unknown, Stocktake>(`/inventory/stocktakes/${id}/cancel`);
+}

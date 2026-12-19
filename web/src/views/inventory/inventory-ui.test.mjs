@@ -34,6 +34,34 @@ test('库存页有导出按钮', () => {
   assert.match(source, /导出/);
 });
 
+const stocktakeSource = await readFile(new URL('./Stocktakes.vue', import.meta.url), 'utf8');
+
+test('盘点页有新建/录入实盘/过账/取消流程', () => {
+  assert.match(stocktakeSource, /createStocktake/);
+  assert.match(stocktakeSource, /setStocktakeCounts/);
+  assert.match(stocktakeSource, /postStocktake/);
+  assert.match(stocktakeSource, /cancelStocktake/);
+  assert.match(stocktakeSource, /新建盘点单/);
+  assert.match(stocktakeSource, /保存实盘数量/);
+  assert.match(stocktakeSource, /过账/);
+});
+
+test('盘点页：差异 = 实盘 − 账面，盘盈盘亏用不同样式', () => {
+  assert.match(stocktakeSource, /stocktakeDiff|diffOf/);
+  assert.match(stocktakeSource, /is-gain/);
+  assert.match(stocktakeSource, /is-loss/);
+});
+
+test('盘点页模板可编译', () => {
+  const { descriptor } = parse(stocktakeSource);
+  const { errors } = compileTemplate({
+    source: descriptor.template.content,
+    filename: 'inventory/Stocktakes.vue',
+    id: 'stocktakes',
+  });
+  assert.deepEqual(errors, []);
+});
+
 test('库存页模板可编译', () => {
   const { descriptor } = parse(source);
   const { errors } = compileTemplate({
