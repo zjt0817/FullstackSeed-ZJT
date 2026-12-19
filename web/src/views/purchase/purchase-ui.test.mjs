@@ -59,6 +59,14 @@ test('采购入库支持分批：逐行填写本次入库数量，且不超过�
   assert.match(orders, /receiveAll/);
 });
 
+test('采购单支持退货：逐行填写退货数量（不超过已入库未退数量）', () => {
+  assert.match(orders, /returnPurchaseOrder/);
+  assert.match(orders, /returnQty\[row\.id\]/);
+  assert.match(orders, /Number\(row\.receivedQty\) - Number\(row\.returnedQty/);
+  assert.match(orders, /已退货/);
+  assert.match(orders, /按填写数量退货/);
+});
+
 test('状态机在界面上有对应标签（草稿/已下单/已入库/已取消）', () => {
   for (const label of ['草稿', '已下单', '已入库', '已取消']) {
     assert.match(orders, new RegExp(label));

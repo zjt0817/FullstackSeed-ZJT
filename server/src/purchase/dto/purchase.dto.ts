@@ -214,3 +214,28 @@ export class UpdatePurchaseOrderStatusDto {
   @IsOptional()
   remark?: string;
 }
+
+/** 采购退货入参（方向二）：按明细行退已入库的数量 */
+export class ReturnPurchaseOrderDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ReturnItemDto)
+  items: ReturnItemDto[];
+
+  @IsString()
+  @MaxLength(255)
+  @IsOptional()
+  remark?: string;
+}
+
+export class ReturnItemDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  itemId: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  quantity: number;
+}

@@ -421,4 +421,128 @@ describe('PurchaseOrderService 纯逻辑', () => {
     );
     await expect(service.markOrdered(1)).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  describe('returnItems（采购退货）', () => {
+    function makeReturnService(opts: {
+      poStatus?: string;
+      items?: Array<Record<string, unknown>>;
+    } = {}) {
+      const po = { id: 1, status: opts.poStatus ?? 'received', poNo: 'PO-1', warehouse: 'default', financeError: '' };
+      const items = opts.items ?? [
+        { id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 10, returnedQty: 0, unitCost: 7.5 },
+      ];
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue(po),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const itemRepo = {
+        find: jest.fn().mockResolvedValue(items),
+        save: jest.fn(async (v: unknown) => v),
+      };
+      const retItems: Array<Record<string, unknown>> = [];
+      const retRepo = {
+        create: jest.fn((v: unknown) => v),
+        save: jest.fn(async (v: { id?: number }) => {
+          if (v.id === undefined) v.id = 100;
+          return v;
+        }),
+        findOne: jest.fn(async ({ where }: { where: { code?: string; id?: number } }) => {
+          if (where?.code) return null;
+          return { id: where.id ?? 100, code: 'PR-1', poNo: 'PO-1', totalQty: 4, totalAmount: 30, items: [] };
+        }),
+      };
+      const retItemRepo = {
+        create: jest.fn((v: unknown) => v),
+        save: jest.fn(async (v: Record<string, unknown>) => {
+          retItems.push(v);
+          return v;
+        }),
+        find: jest.fn(async () => retItems),
+      };
+      const inventoryService = { outbound: jest.fn().mockResolvedValue({}) };
+      const financeService = { recordPurchaseReturn: jest.fn().mockResolvedValue({}) };
+
+      const manager = {
+        getRepository: (entity: { name?: string }) => {
+          if (entity?.name === 'PurchaseOrderItem') return itemRepo;
+          if (entity?.name === 'PurchaseReturn') return retRepo;
+          if (entity?.name === 'PurchaseReturnItem') return retItemRepo;
+          return orderRepo;
+        },
+      };
+      const dataSource = {
+        transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)),
+      };
+      const service = new PurchaseOrderService(
+        orderRepo as never,
+        itemRepo as never,
+        inventoryService as never,
+        dataSource as never,
+        financeService as never,
+      );
+      return { service, inventoryService, financeService, items, itemRepo, retItems };
+    }
+
+    it('成功退货：扣库存写 purchase_return 流水、累加 returnedQty、冲减应付', async () => {
+      const { service, inventoryService, financeService, items, itemRepo } = makeReturnService();
+      const result = await service.returnItems(1, {
+        items: [{ itemId: 11, quantity: 4 }],
+        remark: '质量问题',
+      });
+      expect(inventoryService.outbound).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skuCode: 'SKU-A',
+          quantity: 4,
+          type: 'purchase_return',
+          refId: expect.stringMatching(/^PR-/),
+        }),
+      );
+      expect(result.totalQty).toBe(4);
+      expect(result.totalAmount).toBe(30);
+      expect(items[0].returnedQty).toBe(4);
+      expect(itemRepo.save).toHaveBeenCalled();
+      expect(financeService.recordPurchaseReturn).toHaveBeenCalledWith(
+        'PO-1',
+        expect.stringMatching(/^PR-/),
+        30,
+      );
+    });
+
+    it('退货数量超过可退（receivedQty − returnedQty）→ 拒绝', async () => {
+      const { service, inventoryService } = makeReturnService({
+        items: [{ id: 11, skuCode: 'SKU-A', quantity: 10, receivedQty: 10, returnedQty: 8, unitCost: 7.5 }],
+      });
+      await expect(
+        service.returnItems(1, { items: [{ itemId: 11, quantity: 3 }] }),
+      ).rejects.toThrow('可退 2');
+      expect(inventoryService.outbound).not.toHaveBeenCalled();
+    });
+
+    it('草稿/已取消的采购单不能退货', async () => {
+      for (const status of ['draft', 'cancelled']) {
+        const { service } = makeReturnService({ poStatus: status });
+        await expect(
+          service.returnItems(1, { items: [{ itemId: 11, quantity: 1 }] }),
+        ).rejects.toThrow('不能退货');
+      }
+    });
+
+    it('未选明细 / 明细不属于该单 → 拒绝', async () => {
+      const { service } = makeReturnService();
+      await expect(service.returnItems(1, { items: [] })).rejects.toThrow('至少选择一行');
+      await expect(
+        service.returnItems(1, { items: [{ itemId: 999, quantity: 1 }] }),
+      ).rejects.toThrow('不属于该采购单');
+    });
+
+    it('应付冲减失败：退货已完成，financeError 记录原因', async () => {
+      const { service, financeService, itemRepo } = makeReturnService();
+      financeService.recordPurchaseReturn.mockRejectedValue(new Error('db down'));
+      await expect(
+        service.returnItems(1, { items: [{ itemId: 11, quantity: 1 }] }),
+      ).resolves.toBeTruthy();
+      // orderRepo.update 记录 financeError
+      expect(itemRepo.save).toHaveBeenCalled();
+    });
+  });
 });

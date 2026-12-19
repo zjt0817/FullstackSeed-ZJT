@@ -166,6 +166,33 @@ export class FinanceService {
     );
   }
 
+  /**
+   * 采购退货冲减应付：写一条负数 payable 流水。
+   *
+   * refId = `<poNo>:return:<退货单号>`：同一采购单可多次部分退货，每次退货单号唯一，
+   * 保证不会撞唯一键，也不会因为重复调用重复冲减（幂等）。
+   */
+  async recordPurchaseReturn(poNo: string, returnCode: string, amount: number) {
+    const value = Math.round(Math.abs(Number(amount) || 0) * 100) / 100;
+    if (value <= 0) return null;
+    const refId = `${poNo}:return:${returnCode}`;
+    const existing = await this.entryRepo.findOne({
+      where: { entryType: 'payable', refType: 'purchase', refId },
+    });
+    if (existing) return existing;
+    return this.entryRepo.save(
+      this.entryRepo.create({
+        entryType: 'payable',
+        refType: 'purchase',
+        refId,
+        amount: -value,
+        currency: 'CNY',
+        occurredAt: new Date(),
+        remark: `采购退货冲减应付（${returnCode}）`,
+      }),
+    );
+  }
+
   /** 手工登记实际收/付款。refId 服务端生成，避免与自动流水冲突 */
   async recordActual(input: {
     direction: 'in' | 'out';

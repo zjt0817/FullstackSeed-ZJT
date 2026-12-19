@@ -47,6 +47,10 @@ export class PurchaseOrderItem {
   @Column({ type: 'int', default: 0 })
   receivedQty: number;
 
+  /** 已退货数量（方向二）；可退数量 = receivedQty − returnedQty，不能超过 */
+  @Column({ type: 'int', default: 0 })
+  returnedQty: number;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;
 }

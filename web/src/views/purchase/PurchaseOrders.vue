@@ -11,6 +11,7 @@ import {
   getSuppliers,
   markPurchaseOrdered,
   receivePurchaseOrder,
+  returnPurchaseOrder,
   type PurchaseOrder,
   type PurchaseOrderItem,
   type Supplier,
@@ -46,6 +47,8 @@ const detail = ref<(PurchaseOrder & { items: PurchaseOrderItem[] }) | null>(null
 const detailLoading = ref(false);
 const receiveQty = ref<Record<number, number>>({});
 const receiving = ref(false);
+const returnQty = ref<Record<number, number>>({});
+const returning = ref(false);
 
 const statusLabel: Record<string, string> = {
   draft: '草稿',
@@ -141,8 +144,10 @@ async function openDetail(row: PurchaseOrder) {
   try {
     detail.value = await getPurchaseOrder(row.id);
     receiveQty.value = {};
+    returnQty.value = {};
     for (const item of detail.value.items ?? []) {
       receiveQty.value[item.id] = Math.max(Number(item.quantity) - Number(item.receivedQty), 0);
+      returnQty.value[item.id] = 0;
     }
   } finally {
     detailLoading.value = false;
@@ -186,6 +191,35 @@ async function receivePartial() {
     await openDetail(detail.value);
   } finally {
     receiving.value = false;
+  }
+}
+
+async function submitReturn() {
+  if (!detail.value || returning.value) return;
+  const items = (detail.value.items ?? [])
+    .map((item) => ({ itemId: item.id, quantity: Number(returnQty.value[item.id] ?? 0) }))
+    .filter((item) => item.quantity > 0);
+  if (!items.length) {
+    ElMessage.warning('请填写退货数量');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认退 ${items.reduce((s, i) => s + i.quantity, 0)} 件？退货会扣减在库并冲减应付。`,
+      '退货确认',
+      { type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  returning.value = true;
+  try {
+    await returnPurchaseOrder(detail.value.id, { items });
+    ElMessage.success('退货完成');
+    await load();
+    await openDetail(detail.value);
+  } finally {
+    returning.value = false;
   }
 }
 
@@ -325,13 +359,14 @@ onMounted(() => {
 
           <el-table :data="detail.items" size="small">
             <el-table-column prop="skuCode" label="SKU 编码" min-width="150" />
-            <el-table-column prop="productName" label="商品" min-width="180" show-overflow-tooltip />
-            <el-table-column prop="quantity" label="采购数量" width="90" />
-            <el-table-column prop="receivedQty" label="已入库" width="90" />
-            <el-table-column label="单价" width="100">
+            <el-table-column prop="productName" label="商品" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="quantity" label="采购数量" width="80" />
+            <el-table-column prop="receivedQty" label="已入库" width="80" />
+            <el-table-column prop="returnedQty" label="已退货" width="80" />
+            <el-table-column label="单价" width="90">
               <template #default="{ row }">¥{{ Number(row.unitCost).toFixed(2) }}</template>
             </el-table-column>
-            <el-table-column v-if="detail.status === 'ordered'" label="本次入库" width="130">
+            <el-table-column v-if="detail.status === 'ordered'" label="本次入库" width="120">
               <template #default="{ row }">
                 <el-input-number
                   v-model="receiveQty[row.id]"
@@ -343,11 +378,37 @@ onMounted(() => {
                 />
               </template>
             </el-table-column>
+            <el-table-column
+              v-if="detail.status === 'ordered' || detail.status === 'received'"
+              label="本次退货"
+              width="120"
+            >
+              <template #default="{ row }">
+                <el-input-number
+                  v-model="returnQty[row.id]"
+                  :min="0"
+                  :max="Number(row.receivedQty) - Number(row.returnedQty || 0)"
+                  :precision="0"
+                  size="small"
+                  style="width: 100px"
+                  :disabled="Number(row.receivedQty) - Number(row.returnedQty || 0) <= 0"
+                />
+              </template>
+            </el-table-column>
           </el-table>
 
           <div v-if="detail.status === 'ordered'" class="po-detail__actions">
             <el-button size="small" :loading="receiving" @click="receivePartial">按填写数量入库</el-button>
             <el-button size="small" type="primary" :loading="receiving" @click="receiveAll">全部剩余入库</el-button>
+          </div>
+          <div
+            v-if="detail.status === 'ordered' || detail.status === 'received'"
+            class="po-detail__actions"
+          >
+            <el-button size="small" type="danger" plain :loading="returning" @click="submitReturn">
+              按填写数量退货
+            </el-button>
+            <span class="po-detail__hint">退货扣减在库并冲减应付；可退数量 = 已入库 − 已退货</span>
           </div>
         </template>
       </div>
@@ -400,7 +461,12 @@ onMounted(() => {
 }
 .po-detail__actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+.po-detail__hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

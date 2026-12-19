@@ -59,6 +59,7 @@ const movementsSku = ref('');
 
 const typeLabel: Record<string, string> = {
   purchase_in: '采购入库',
+  purchase_return: '采购退货',
   return: '退货入库',
   manual_adjust: '人工调整',
   order_reserve: '订单锁定',

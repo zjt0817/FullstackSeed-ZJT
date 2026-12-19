@@ -72,6 +72,8 @@ export interface PurchaseOrderItem {
   quantity: number;
   unitCost: number;
   receivedQty: number;
+  /** 已退货数量 */
+  returnedQty: number;
 }
 
 export interface PurchaseOrder {
@@ -127,4 +129,25 @@ export function receivePurchaseOrder(
 
 export function cancelPurchaseOrder(id: number) {
   return request.patch<unknown, PurchaseOrder>(`/purchase-orders/${id}/status`, { status: 'cancelled' });
+}
+
+export interface PurchaseReturn {
+  id: number;
+  code: string;
+  poId: number;
+  poNo: string;
+  warehouse: string;
+  totalQty: number;
+  totalAmount: number;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** 采购退货：按已入库未退的数量退，扣库并冲减应付 */
+export function returnPurchaseOrder(
+  id: number,
+  data: { items: Array<{ itemId: number; quantity: number }>; remark?: string },
+) {
+  return request.post<unknown, PurchaseReturn>(`/purchase-orders/${id}/return`, data);
 }

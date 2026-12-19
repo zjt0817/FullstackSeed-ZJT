@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { SupplierService } from './supplier.service';
 import { PurchaseOrderService } from './purchase-order.service';
 import {
@@ -9,6 +11,7 @@ import {
   QueryPurchaseOrderDto,
   QuerySupplierDto,
   ReceivePurchaseOrderDto,
+  ReturnPurchaseOrderDto,
   UpdatePurchaseOrderStatusDto,
   UpdateSupplierDto,
 } from './dto/purchase.dto';
@@ -116,6 +119,17 @@ export class PurchaseOrderController {
   @ApiOperation({ summary: '重试该采购单的应付记账（此前记账失败的补记）' })
   retryFinance(@Param('id', ParseIntPipe) id: number) {
     return this.service.retryFinance(id);
+  }
+
+  @Post(':id/return')
+  @RequirePermissions('Purchase.update')
+  @ApiOperation({ summary: '采购退货：按已入库未退数量退，扣库、冲减应付' })
+  returnItems(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReturnPurchaseOrderDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.returnItems(id, dto, user?.username ?? '');
   }
 
   @Patch(':id/status')

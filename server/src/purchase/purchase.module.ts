@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Supplier } from './entities/supplier.entity';
 import { PurchaseOrder } from './entities/purchase-order.entity';
 import { PurchaseOrderItem } from './entities/purchase-order-item.entity';
+import { PurchaseReturn } from './entities/purchase-return.entity';
+import { PurchaseReturnItem } from './entities/purchase-return-item.entity';
 import { SupplierService } from './supplier.service';
 import { PurchaseOrderService } from './purchase-order.service';
 import { SupplierController, PurchaseOrderController } from './purchase.controller';
@@ -12,7 +14,14 @@ import { Ali1688CollectedProduct } from '../channels/alibaba1688/entities/ali168
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Supplier, PurchaseOrder, PurchaseOrderItem, Ali1688CollectedProduct]),
+    TypeOrmModule.forFeature([
+      Supplier,
+      PurchaseOrder,
+      PurchaseOrderItem,
+      PurchaseReturn,
+      PurchaseReturnItem,
+      Ali1688CollectedProduct,
+    ]),
     InventoryModule,
     FinanceModule,
   ],

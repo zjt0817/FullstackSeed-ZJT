@@ -239,6 +239,8 @@ export class InventoryService {
     refId?: string;
     note?: string;
     operator?: string;
+    /** 可选：调用方已有事务时传入其 EntityManager，与调用方的写操作保持原子 */
+    manager?: EntityManager;
   }) {
     const quantity = Number(input.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -246,7 +248,7 @@ export class InventoryService {
     }
     const warehouse = input.warehouse?.trim() || 'default';
 
-    return this.dataSource.transaction(async (manager) => {
+    const run = async (manager: EntityManager) => {
       const repo = manager.getRepository(SkuInventory);
       const row = await repo.findOne({ where: { skuCode: input.skuCode, warehouse } });
       if (!row) throw new NotFoundException('没有该 SKU 的库存记录');
@@ -265,7 +267,11 @@ export class InventoryService {
         operator: input.operator ?? '',
       });
       return row;
-    });
+    };
+
+    return input.manager
+      ? run(input.manager)
+      : this.dataSource.transaction(run);
   }
 
   /**
