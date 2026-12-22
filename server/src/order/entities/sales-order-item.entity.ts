@@ -53,6 +53,10 @@ export class SalesOrderItem {
   })
   costPriceSnapshot: number;
 
+  /** 已退货数量（方向二）；可退 = quantity − returnedQty */
+  @Column({ type: 'int', default: 0 })
+  returnedQty: number;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;
 }

@@ -55,6 +55,15 @@ test('订单页有导出按钮，且带当前筛选条件', () => {
   assert.match(src, /status: status\.value/);
 });
 
+test('订单页支持销售退货：逐行填写退货数量（不超过可退数量）', () => {
+  const src = files['order/Index.vue'];
+  assert.match(src, /returnOrder/);
+  assert.match(src, /returnQty\[row\.id\]/);
+  assert.match(src, /Number\(row\.quantity\) - Number\(row\.returnedQty/);
+  assert.match(src, /已退货/);
+  assert.match(src, /按填写数量退货/);
+});
+
 test('SKU 页面模板可编译', () => {
   for (const name of ['product-sku/Index.vue', 'product-sku/SkuPricingPanel.vue']) {
     const { descriptor } = parse(files[name]);

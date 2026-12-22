@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SalesOrder } from './entities/sales-order.entity';
 import { SalesOrderItem } from './entities/sales-order-item.entity';
+import { SalesReturn } from './entities/sales-return.entity';
+import { SalesReturnItem } from './entities/sales-return-item.entity';
 import { ProductSku } from '../product-catalog/entities/product-sku.entity';
 import { Shop } from '../channels/shops/entities/shop.entity';
 import { ShopsService } from '../channels/shops/shops.service';
@@ -392,6 +394,142 @@ export class OrderService {
       count: Number(row.count) || 0,
       amount: Math.round((Number(row.amount) || 0) * 100) / 100,
     }));
+  }
+
+  /**
+   * 销售退货（方向二，第 3 项）。
+   *
+   * 只允许 shipped / completed 状态的订单退货（已发货才有货可退）。
+   * 可退数量 = quantity − returnedQty（不能超过原始购买数量，多次部分退货不能退超）。
+   *
+   * 同一事务内：
+   * - 生成退货单（SR-...）与明细
+   * - inventoryService.inbound（type=order_return）回补在库，成本用原订单的
+   *   costPriceSnapshot；写 order_return 流水
+   * - 累加 sales_order_items.returnedQty
+   * 事务外：FinanceService.recordSalesReturn 写负数 receivable 冲减应收。
+   */
+  async returnItems(
+    id: number,
+    dto: { items?: Array<{ itemId: number; quantity: number }>; remark?: string },
+    createdBy = '',
+  ) {
+    const order = await this.orderRepository.findOne({ where: { id } });
+    if (!order) throw new NotFoundException('订单不存在');
+    if (order.status === 'cancelled') {
+      throw new BadRequestException('已取消的订单不能退货');
+    }
+    if (order.status !== 'shipped' && order.status !== 'completed') {
+      throw new BadRequestException('只有已发货或已完成的订单可以退货');
+    }
+    if (!dto.items?.length) throw new BadRequestException('请至少选择一行退货明细');
+
+    const created = await this.orderRepository.manager.transaction(async (manager) => {
+      const itemRepo = manager.getRepository(SalesOrderItem);
+      const retRepo = manager.getRepository(SalesReturn);
+      const retItemRepo = manager.getRepository(SalesReturnItem);
+      const items = await itemRepo.find({ where: { orderId: id } });
+
+      const plan: Array<{ item: SalesOrderItem; quantity: number }> = [];
+      for (const req of dto.items!) {
+        const item = items.find((row) => row.id === req.itemId);
+        if (!item) throw new BadRequestException(`明细行 ${req.itemId} 不属于该订单`);
+        const quantity = Number(req.quantity);
+        if (!Number.isInteger(quantity) || quantity <= 0) {
+          throw new BadRequestException('退货数量必须是正整数');
+        }
+        const returnable = Number(item.quantity) - Number(item.returnedQty || 0);
+        if (quantity > returnable) {
+          throw new BadRequestException(
+            `明细行 ${item.skuCode} 可退 ${returnable}，请求退 ${quantity}`,
+          );
+        }
+        plan.push({ item, quantity });
+      }
+      if (!plan.length) throw new BadRequestException('没有可退货的数量');
+
+      const code = await this.generateSalesReturnCode(retRepo);
+      const totalAmount = plan.reduce(
+        (sum, { item, quantity }) => sum + Number(item.unitPrice) * quantity,
+        0,
+      );
+      const totalCost = plan.reduce(
+        (sum, { item, quantity }) => sum + Number(item.costPriceSnapshot) * quantity,
+        0,
+      );
+      const header = await retRepo.save(
+        retRepo.create({
+          code,
+          orderId: id,
+          platformOrderId: order.platformOrderId,
+          warehouse: 'default',
+          totalQty: plan.reduce((s, p) => s + p.quantity, 0),
+          totalAmount: Math.round(totalAmount * 100) / 100,
+          totalCost: Math.round(totalCost * 100) / 100,
+          remark: dto.remark?.trim() || '',
+          createdBy,
+        }),
+      );
+
+      for (const { item, quantity } of plan) {
+        await this.inventoryService.inbound({
+          skuCode: item.skuCode,
+          quantity,
+          unitCost: Number(item.costPriceSnapshot) || 0,
+          type: 'order_return',
+          refId: code,
+          note: `订单 ${order.platformOrderId} 退货`,
+          operator: createdBy || 'system',
+          manager,
+        });
+        item.returnedQty = Number(item.returnedQty || 0) + quantity;
+        await itemRepo.save(item);
+        await retItemRepo.save(
+          retItemRepo.create({
+            returnId: header.id,
+            orderItemId: item.id,
+            skuCode: item.skuCode,
+            quantity,
+            unitPrice: Number(item.unitPrice),
+            costPriceSnapshot: Number(item.costPriceSnapshot),
+            amount: Math.round(Number(item.unitPrice) * quantity * 100) / 100,
+          }),
+        );
+      }
+
+      const freshHeader = await retRepo.findOne({ where: { id: header.id } });
+      const freshItems = await retItemRepo.find({ where: { returnId: header.id } });
+      return { ...(freshHeader ?? header), items: freshItems };
+    });
+
+    // 应收冲减：失败写 financeError，不阻断已完成的退货
+    try {
+      await this.financeService.recordSalesReturn(order.platformOrderId, created.code, created.totalAmount);
+      if (order.financeError) {
+        await this.orderRepository.update(id, { financeError: '' }).catch(() => undefined);
+      }
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await this.orderRepository.update(id, { financeError: message }).catch(() => undefined);
+    }
+
+    return created;
+  }
+
+  /** 退货单号：精确到毫秒 + 冲突重试 */
+  private async generateSalesReturnCode(retRepo: Repository<SalesReturn>): Promise<string> {
+    const now = new Date();
+    const pad = (v: number) => String(v).padStart(2, '0');
+    const base =
+      `SR-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+      `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${String(now.getMilliseconds()).padStart(3, '0')}`;
+    let code = base;
+    for (let i = 0; i < 5; i += 1) {
+      const exists = await retRepo.findOne({ where: { code } });
+      if (!exists) return code;
+      code = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+    return `${base}-${Date.now()}`;
   }
 
   /**

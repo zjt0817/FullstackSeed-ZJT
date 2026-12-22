@@ -3,6 +3,8 @@ import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrderService } from './order.service';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { ErpExportService } from '../finance/erp-export.service';
 
 /**
@@ -91,5 +93,20 @@ export class OrderController {
   @ApiOperation({ summary: '重试该订单的应收记账（此前记账失败的补记）' })
   retryFinance(@Param('id', ParseIntPipe) id: number) {
     return this.orderService.retryFinance(id);
+  }
+
+  @Post(':id/return')
+  @RequirePermissions('Order.update')
+  @ApiOperation({ summary: '销售退货：按明细行退（回补库存、写 order_return 流水、冲减应收）' })
+  returnItems(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { items?: Array<{ itemId: number; quantity: number }>; remark?: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.orderService.returnItems(
+      id,
+      { items: body?.items, remark: body?.remark },
+      user?.username ?? '',
+    );
   }
 }

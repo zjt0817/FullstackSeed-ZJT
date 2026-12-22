@@ -1268,7 +1268,7 @@ export class DashboardService {
           cancelled: 'cancelled',
         })
         .select(
-          'COALESCE(SUM((r.unitPrice - r.costPriceSnapshot) * r.quantity), 0)',
+          'COALESCE(SUM((r.unitPrice - r.costPriceSnapshot) * (r.quantity - COALESCE(r.returnedQty, 0))), 0)',
           'profit',
         )
         .getRawOne<{ profit: string }>();

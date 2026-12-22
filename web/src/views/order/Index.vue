@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import PageContainer from '@/components/PageContainer.vue';
 import Button from '@/components/Button.vue';
 import {
@@ -8,6 +8,7 @@ import {
   getOrder,
   getOrders,
   getOrderSummary,
+  returnOrder,
   syncOrders,
   type SalesOrder,
   type SalesOrderItem,
@@ -34,6 +35,8 @@ const summary = ref<Array<{ status: string; count: number; amount: number }>>([]
 const detailVisible = ref(false);
 const detail = ref<(SalesOrder & { items: SalesOrderItem[] }) | null>(null);
 const detailLoading = ref(false);
+const returnQty = ref<Record<number, number>>({});
+const returning = ref(false);
 
 const statusOptions = [
   { label: '全部', value: '' },
@@ -101,8 +104,41 @@ async function openDetail(row: SalesOrder) {
   detailLoading.value = true;
   try {
     detail.value = await getOrder(row.id);
+    returnQty.value = {};
+    for (const item of detail.value.items ?? []) {
+      returnQty.value[item.id] = 0;
+    }
   } finally {
     detailLoading.value = false;
+  }
+}
+
+async function submitReturn() {
+  if (!detail.value || returning.value) return;
+  const items = (detail.value.items ?? [])
+    .map((item) => ({ itemId: item.id, quantity: Number(returnQty.value[item.id] ?? 0) }))
+    .filter((item) => item.quantity > 0);
+  if (!items.length) {
+    ElMessage.warning('请填写退货数量');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认退 ${items.reduce((s, i) => s + i.quantity, 0)} 件？退货会回补库存并冲减应收。`,
+      '退货确认',
+      { type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  returning.value = true;
+  try {
+    await returnOrder(detail.value.id, { items });
+    ElMessage.success('退货完成');
+    await load();
+    await openDetail(detail.value);
+  } finally {
+    returning.value = false;
   }
 }
 
@@ -207,23 +243,50 @@ onMounted(() => {
             <span>金额：<b>¥{{ Number(detail.totalAmount).toFixed(2) }}</b></span>
           </div>
           <el-table :data="detail.items" size="small">
-            <el-table-column prop="skuCode" label="SKU 编码" min-width="160" />
-            <el-table-column prop="productName" label="商品" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="quantity" label="数量" width="70" />
-            <el-table-column label="单价" width="100">
+            <el-table-column prop="skuCode" label="SKU 编码" min-width="150" />
+            <el-table-column prop="productName" label="商品" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="quantity" label="数量" width="60" />
+            <el-table-column prop="returnedQty" label="已退货" width="70" />
+            <el-table-column label="单价" width="90">
               <template #default="{ row }">¥{{ Number(row.unitPrice).toFixed(2) }}</template>
             </el-table-column>
-            <el-table-column label="成本快照" width="100">
+            <el-table-column label="成本快照" width="90">
               <template #default="{ row }">¥{{ Number(row.costPriceSnapshot).toFixed(2) }}</template>
             </el-table-column>
-            <el-table-column label="毛利" width="100">
+            <el-table-column label="毛利" width="90">
               <template #default="{ row }">
                 <span :class="{ 'is-loss': Number(row.grossProfit) < 0 }">
                   ¥{{ Number(row.grossProfit ?? 0).toFixed(2) }}
                 </span>
               </template>
             </el-table-column>
+            <el-table-column
+              v-if="detail.status === 'shipped' || detail.status === 'completed'"
+              label="本次退货"
+              width="120"
+            >
+              <template #default="{ row }">
+                <el-input-number
+                  v-model="returnQty[row.id]"
+                  :min="0"
+                  :max="Number(row.quantity) - Number(row.returnedQty || 0)"
+                  :precision="0"
+                  size="small"
+                  style="width: 100px"
+                  :disabled="Number(row.quantity) - Number(row.returnedQty || 0) <= 0"
+                />
+              </template>
+            </el-table-column>
           </el-table>
+          <div
+            v-if="detail.status === 'shipped' || detail.status === 'completed'"
+            class="order-detail__actions"
+          >
+            <Button perm="Order.update" size="small" icon="Refresh" :loading="returning" @click="submitReturn">
+              按填写数量退货
+            </Button>
+            <span class="order-detail__hint">退货回补库存（按成本快照）并冲减应收；可退 = 数量 − 已退货</span>
+          </div>
         </template>
       </div>
     </el-dialog>
@@ -259,5 +322,15 @@ onMounted(() => {
 .is-loss {
   color: var(--el-color-danger);
   font-weight: 600;
+}
+.order-detail__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.order-detail__hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

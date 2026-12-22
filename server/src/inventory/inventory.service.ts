@@ -105,9 +105,9 @@ export class InventoryService {
     skuCode: string;
     warehouse?: string;
     quantity: number;
-    /** 本次入库的采购单价；仅 purchase_in 且 > 0 时参与移动加权平均成本重算 */
+    /** 本次入库的采购单价；仅 purchase_in / order_return 且 > 0 时参与移动加权平均成本重算 */
     unitCost?: number;
-    type?: 'purchase_in' | 'return' | 'manual_adjust';
+    type?: 'purchase_in' | 'order_return' | 'return' | 'manual_adjust';
     refId?: string;
     note?: string;
     operator?: string;
@@ -137,6 +137,14 @@ export class InventoryService {
       if (type === 'purchase_in') {
         row.inTransit = Math.max(Number(row.inTransit) - quantity, 0);
         // 移动加权平均：只看采购入库，按「入库前在库 × 原均价 + 本批 × 采购价」
+        row.avgCost = InventoryService.weightedAvgCost(
+          oldQty,
+          oldAvgCost,
+          quantity,
+          Number(input.unitCost) || 0,
+        );
+      } else if (type === 'order_return') {
+        // 销售退货回补：按原订单的 costPriceSnapshot 回补成本，并参与加权平均
         row.avgCost = InventoryService.weightedAvgCost(
           oldQty,
           oldAvgCost,

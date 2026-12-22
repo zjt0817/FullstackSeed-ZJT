@@ -25,6 +25,8 @@ export interface SalesOrderItem {
   quantity: number;
   unitPrice: number;
   costPriceSnapshot: number;
+  /** 已退货数量 */
+  returnedQty?: number;
   grossProfit?: number;
 }
 
@@ -57,6 +59,28 @@ export function getOrderSummary() {
   return request.get<unknown, Array<{ status: string; count: number; amount: number }>>(
     '/orders/summary',
   );
+}
+
+export interface SalesReturn {
+  id: number;
+  code: string;
+  orderId: number;
+  platformOrderId: string;
+  warehouse: string;
+  totalQty: number;
+  totalAmount: number;
+  totalCost: number;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** 销售退货：按已发货未退数量退（回补库存、冲减应收） */
+export function returnOrder(
+  id: number,
+  data: { items: Array<{ itemId: number; quantity: number }>; remark?: string },
+) {
+  return request.post<unknown, SalesReturn>(`/orders/${id}/return`, data);
 }
 
 /** 导出订单明细（Excel）。带上当前筛选条件，导出的就是正在看的那批。 */

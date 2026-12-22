@@ -193,6 +193,33 @@ export class FinanceService {
     );
   }
 
+  /**
+   * 销售退货冲减应收：写一条负数 receivable 流水。
+   *
+   * refId = `<订单号>:return:<退货单号>`：同一订单可多次部分退货，
+   * 每次退货单号唯一，保证幂等且不撞唯一键。
+   */
+  async recordSalesReturn(platformOrderId: string, returnCode: string, amount: number) {
+    const value = Math.round(Math.abs(Number(amount) || 0) * 100) / 100;
+    if (value <= 0) return null;
+    const refId = `${platformOrderId}:return:${returnCode}`;
+    const existing = await this.entryRepo.findOne({
+      where: { entryType: 'receivable', refType: 'order', refId },
+    });
+    if (existing) return existing;
+    return this.entryRepo.save(
+      this.entryRepo.create({
+        entryType: 'receivable',
+        refType: 'order',
+        refId,
+        amount: -value,
+        currency: 'CNY',
+        occurredAt: new Date(),
+        remark: `销售退货冲减应收（${returnCode}）`,
+      }),
+    );
+  }
+
   /** 手工登记实际收/付款。refId 服务端生成，避免与自动流水冲突 */
   async recordActual(input: {
     direction: 'in' | 'out';
@@ -249,9 +276,16 @@ export class FinanceService {
       .createQueryBuilder('item')
       .innerJoin(SalesOrder, 'o', 'o.id = item.orderId')
       .select('item.skuCode', 'skuCode')
-      .addSelect('SUM(item.quantity)', 'quantity')
-      .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
-      .addSelect('SUM(item.costPriceSnapshot * item.quantity)', 'cost')
+      // 净销量 = 购买数量 − 已退货数量；退货后收入和成本都要扣掉
+      .addSelect('SUM(item.quantity - COALESCE(item.returnedQty, 0))', 'quantity')
+      .addSelect(
+        'SUM(item.unitPrice * (item.quantity - COALESCE(item.returnedQty, 0)))',
+        'revenue',
+      )
+      .addSelect(
+        'SUM(item.costPriceSnapshot * (item.quantity - COALESCE(item.returnedQty, 0)))',
+        'cost',
+      )
       .where('o.status != :cancelled', { cancelled: 'cancelled' });
     if (options.from) qb.andWhere('o.orderedAt >= :from', { from: options.from });
     if (options.to) qb.andWhere('o.orderedAt <= :to', { to: options.to });

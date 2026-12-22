@@ -240,6 +240,32 @@ describe('FinanceService 纯逻辑', () => {
     });
   });
 
+  describe('recordSalesReturn（销售退货冲减应收）', () => {
+    it('写一条负数 receivable 流水，refId 带退货单号', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue(null);
+      await service.recordSalesReturn('PO-1', 'SR-100', 40);
+      const saved = entryRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.entryType).toBe('receivable');
+      expect(saved.refType).toBe('order');
+      expect(saved.refId).toBe('PO-1:return:SR-100');
+      expect(saved.amount).toBe(-40);
+    });
+
+    it('同一退货单再次调用 → 幂等，不重复冲减', async () => {
+      const { service, entryRepo } = makeService();
+      entryRepo.findOne.mockResolvedValue({ id: 1, amount: -40 });
+      await service.recordSalesReturn('PO-1', 'SR-100', 40);
+      expect(entryRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('金额为 0 不写流水', async () => {
+      const { service, entryRepo } = makeService();
+      expect(await service.recordSalesReturn('PO-1', 'SR-0', 0)).toBeNull();
+      expect(entryRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('对账报表按 direction 判断方向（不靠备注文字）', () => {
     function serviceForReconciliation(actualRows: Array<Record<string, unknown>>) {
       const entryRepo = {
