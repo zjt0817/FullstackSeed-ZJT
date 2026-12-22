@@ -65,6 +65,7 @@ export class PurchaseOrderService {
       (sum, item) => sum + Number(item.quantity) * Number(item.unitCost),
       0,
     );
+    const taxRate = this.normalizeTaxRate(dto.taxRate ?? 0);
     return this.dataSource.transaction(async (manager) => {
       const orderRepo = manager.getRepository(PurchaseOrder);
       const itemRepo = manager.getRepository(PurchaseOrderItem);
@@ -77,6 +78,7 @@ export class PurchaseOrderService {
           status: 'draft',
           totalAmount: Math.round(totalAmount * 100) / 100,
           warehouse: dto.warehouse?.trim() || 'default',
+          taxRate,
           remark: dto.remark?.trim() || '',
           createdBy,
         }),
@@ -242,6 +244,26 @@ export class PurchaseOrderService {
       await this.orderRepo.update(id, { financeError: message }).catch(() => undefined);
       throw new BadRequestException(`应付记账重试失败：${message}`);
     }
+  }
+
+  /**
+   * 设置采购单税率（方向二：财税轻量）。金额是含税金额，税率只用于报表/导出拆分。
+   */
+  async setTaxRate(id: number, taxRate: number) {
+    const po = await this.get(id);
+    const rate = this.normalizeTaxRate(taxRate, true);
+    await this.orderRepo.update(id, { taxRate: rate });
+    return { ...po, taxRate: rate };
+  }
+
+  /** 校验并规范税率（百分比 0–100）；用于保存或创建时 */
+  private normalizeTaxRate(value: unknown, strict = false): number {
+    const rate = Number(value);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      if (strict) throw new BadRequestException('税率必须在 0 到 100 之间');
+      return Math.min(Math.max(Number.isFinite(rate) ? rate : 0, 0), 100);
+    }
+    return Math.round(rate * 100) / 100;
   }
 
   /**

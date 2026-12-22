@@ -132,6 +132,16 @@ export class PurchaseOrderController {
     return this.service.returnItems(id, dto, user?.username ?? '');
   }
 
+  @Patch(':id/tax-rate')
+  @RequirePermissions('Purchase.update')
+  @ApiOperation({ summary: '设置采购单税率（百分比，报表/导出按此拆分价税）' })
+  setTaxRate(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { taxRate: number },
+  ) {
+    return this.service.setTaxRate(id, body?.taxRate);
+  }
+
   @Patch(':id/status')
   @RequirePermissions('Purchase.update')
   @ApiOperation({ summary: '更新采购单状态（取消等）' })

@@ -245,4 +245,47 @@ describe('OrderService 纯逻辑', () => {
       });
     });
   });
+
+  describe('setTaxRate（税率）', () => {
+    it('保存税率（保留两位小数）并返回订单', async () => {
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue({ id: 1, taxRate: 0 }),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new OrderService(
+        orderRepo as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      const result = await service.setTaxRate(1, 13);
+      expect(orderRepo.update).toHaveBeenCalledWith(1, { taxRate: 13 });
+      expect(result.taxRate).toBe(13);
+    });
+
+    it('税率越界（<0 或 >100）或非法值拒绝', async () => {
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue({ id: 1, taxRate: 0 }),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new OrderService(
+        orderRepo as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      await expect(service.setTaxRate(1, -1)).rejects.toThrow('0 到 100');
+      await expect(service.setTaxRate(1, 101)).rejects.toThrow('0 到 100');
+      await expect(service.setTaxRate(1, Number('abc'))).rejects.toThrow('0 到 100');
+      expect(orderRepo.update).not.toHaveBeenCalled();
+    });
+  });
 });

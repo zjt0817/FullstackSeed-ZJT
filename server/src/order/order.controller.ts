@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrderService } from './order.service';
@@ -67,8 +67,13 @@ export class OrderController {
     @Res() response: Response,
     @Query('status') status?: string,
     @Query('keyword') keyword?: string,
+    @Query('taxRate') taxRate?: string,
   ) {
-    const { buffer, rowCount } = await this.exportService.exportOrders({ status, keyword });
+    const { buffer, rowCount } = await this.exportService.exportOrders({
+      status,
+      keyword,
+      taxRate: Number(taxRate) || undefined,
+    });
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     response.setHeader(
       'Content-Type',
@@ -108,5 +113,15 @@ export class OrderController {
       { items: body?.items, remark: body?.remark },
       user?.username ?? '',
     );
+  }
+
+  @Patch(':id/tax-rate')
+  @RequirePermissions('Order.update')
+  @ApiOperation({ summary: '设置订单税率（百分比，报表/导出按此拆分价税）' })
+  setTaxRate(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { taxRate: number },
+  ) {
+    return this.orderService.setTaxRate(id, body?.taxRate);
   }
 }

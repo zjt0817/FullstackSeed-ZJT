@@ -64,9 +64,13 @@ export class FinanceController {
 
   @Get('reports/profit')
   @RequirePermissions('Finance.read')
-  @ApiOperation({ summary: '毛利报表：按 SKU 聚合收入/成本/毛利/毛利率' })
-  profitReport(@Query('from') from?: string, @Query('to') to?: string) {
-    return this.service.profitReport({ from, to });
+  @ApiOperation({ summary: '毛利报表：按 SKU 聚合收入/不含税收入/税额/成本/毛利/毛利率' })
+  profitReport(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('taxRate') taxRate?: string,
+  ) {
+    return this.service.profitReport({ from, to, taxRate: Number(taxRate) || undefined });
   }
 
   @Get('reports/reconciliation')
@@ -103,8 +107,13 @@ export class FinanceController {
     @Res() response: Response,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('taxRate') taxRate?: string,
   ) {
-    const { buffer, rowCount } = await this.exportService.exportFinanceReports({ from, to });
+    const { buffer, rowCount } = await this.exportService.exportFinanceReports({
+      from,
+      to,
+      taxRate: Number(taxRate) || undefined,
+    });
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     this.sendXlsx(response, buffer, `财务报表-${rowCount}行-${stamp}.xlsx`);
   }

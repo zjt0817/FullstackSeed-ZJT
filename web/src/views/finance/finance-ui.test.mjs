@@ -66,6 +66,15 @@ test('财务报表页有导出按钮（报表与库存各自导出）', () => {
   assert.match(reports, /导出库存/);
 });
 
+test('毛利报表展示价税拆分：不含税收入与税额列，且有默认税率输入', () => {
+  assert.match(reports, /revenueExTax/);
+  assert.match(reports, /taxAmount/);
+  assert.match(reports, /不含税收入/);
+  assert.match(reports, /税额/);
+  assert.match(reports, /defaultTaxRate/);
+  assert.match(reports, /默认税率/);
+});
+
 test('两个页面模板可编译', () => {
   for (const [name, src] of [['finance/Index.vue', list], ['finance/Reports.vue', reports]]) {
     const { descriptor } = parse(src);

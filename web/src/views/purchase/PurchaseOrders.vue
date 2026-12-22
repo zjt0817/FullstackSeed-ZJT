@@ -12,6 +12,7 @@ import {
   markPurchaseOrdered,
   receivePurchaseOrder,
   returnPurchaseOrder,
+  setPurchaseOrderTaxRate,
   type PurchaseOrder,
   type PurchaseOrderItem,
   type Supplier,
@@ -38,6 +39,7 @@ const createForm = ref({
   poNo: '',
   supplierId: undefined as number | undefined,
   warehouse: 'default',
+  taxRate: 0,
   remark: '',
   items: [{ skuCode: '', productName: '', quantity: 1, unitCost: 0 }],
 });
@@ -49,6 +51,8 @@ const receiveQty = ref<Record<number, number>>({});
 const receiving = ref(false);
 const returnQty = ref<Record<number, number>>({});
 const returning = ref(false);
+const detailTaxRate = ref(0);
+const savingTaxRate = ref(false);
 
 const statusLabel: Record<string, string> = {
   draft: '草稿',
@@ -95,6 +99,7 @@ function openCreate() {
     poNo: `PO-${stamp}`,
     supplierId: undefined,
     warehouse: 'default',
+    taxRate: 0,
     remark: '',
     items: [{ skuCode: '', productName: '', quantity: 1, unitCost: 0 }],
   };
@@ -123,6 +128,7 @@ async function submitCreate() {
       supplierId: createForm.value.supplierId,
       warehouse: createForm.value.warehouse || 'default',
       remark: createForm.value.remark,
+      taxRate: Number(createForm.value.taxRate) || 0,
       items: items.map((item) => ({
         skuCode: item.skuCode.trim(),
         productName: item.productName?.trim() || '',
@@ -143,6 +149,7 @@ async function openDetail(row: PurchaseOrder) {
   detailLoading.value = true;
   try {
     detail.value = await getPurchaseOrder(row.id);
+    detailTaxRate.value = Number(detail.value.taxRate) || 0;
     receiveQty.value = {};
     returnQty.value = {};
     for (const item of detail.value.items ?? []) {
@@ -151,6 +158,19 @@ async function openDetail(row: PurchaseOrder) {
     }
   } finally {
     detailLoading.value = false;
+  }
+}
+
+async function saveTaxRate() {
+  if (!detail.value || savingTaxRate.value) return;
+  savingTaxRate.value = true;
+  try {
+    await setPurchaseOrderTaxRate(detail.value.id, Number(detailTaxRate.value) || 0);
+    ElMessage.success('税率已保存');
+    await openDetail(detail.value);
+    await load();
+  } finally {
+    savingTaxRate.value = false;
   }
 }
 
@@ -320,6 +340,10 @@ onMounted(() => {
         <el-form-item label="仓库">
           <el-input v-model="createForm.warehouse" style="width: 200px" />
         </el-form-item>
+        <el-form-item label="税率">
+          <el-input-number v-model="createForm.taxRate" :min="0" :max="100" :precision="2" size="small" style="width: 120px" />
+          <span class="po-items__hint" style="margin-left: 8px">%（金额为含税价，默认 0）</span>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="createForm.remark" />
         </el-form-item>
@@ -355,6 +379,23 @@ onMounted(() => {
             <span>状态：<b>{{ statusLabel[detail.status] || detail.status }}</b></span>
             <span>金额：<b>¥{{ Number(detail.totalAmount).toFixed(2) }}</b></span>
             <span>仓库：<b>{{ detail.warehouse }}</b></span>
+            <span class="po-detail__tax">
+              税率
+              <el-input-number
+                v-model="detailTaxRate"
+                :min="0"
+                :max="100"
+                :precision="2"
+                size="small"
+                style="width: 96px"
+              />
+              %
+              <el-button size="small" :loading="savingTaxRate" @click="saveTaxRate">保存</el-button>
+            </span>
+          </div>
+          <div v-if="Number(detailTaxRate) > 0" class="po-detail__hint" style="margin-bottom: 10px">
+            不含税金额 ¥{{ (Number(detail.totalAmount) / (1 + Number(detailTaxRate) / 100)).toFixed(2) }} ·
+            税额 ¥{{ (Number(detail.totalAmount) - Number(detail.totalAmount) / (1 + Number(detailTaxRate) / 100)).toFixed(2) }}
           </div>
 
           <el-table :data="detail.items" size="small">
@@ -458,6 +499,13 @@ onMounted(() => {
   gap: 22px;
   margin-bottom: 12px;
   font-size: 13px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.po-detail__tax {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .po-detail__actions {
   display: flex;

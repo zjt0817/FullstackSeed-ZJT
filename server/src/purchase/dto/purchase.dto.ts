@@ -140,6 +140,12 @@ export class CreatePurchaseOrderDto {
   @IsOptional()
   remark?: string;
 
+  /** 税率（百分比 0–100，默认 0） */
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  taxRate?: number;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

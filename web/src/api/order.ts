@@ -10,6 +10,8 @@ export interface SalesOrder {
   buyerName: string | null;
   totalAmount: number;
   currency: string;
+  /** 税率（百分比，13 = 13%）；金额为含税金额 */
+  taxRate?: number;
   orderedAt: string | null;
   paidAt: string | null;
   shippedAt: string | null;
@@ -84,7 +86,7 @@ export function returnOrder(
 }
 
 /** 导出订单明细（Excel）。带上当前筛选条件，导出的就是正在看的那批。 */
-export async function exportOrders(params: { status?: string; keyword?: string } = {}): Promise<{
+export async function exportOrders(params: { status?: string; keyword?: string; taxRate?: number } = {}): Promise<{
   blob: Blob;
   filename: string;
 }> {
@@ -94,9 +96,15 @@ export async function exportOrders(params: { status?: string; keyword?: string }
     params: {
       ...(params.status ? { status: params.status } : {}),
       ...(params.keyword ? { keyword: params.keyword } : {}),
+      ...(params.taxRate ? { taxRate: params.taxRate } : {}),
     },
   });
   return { blob, filename: `订单明细-${stamp()}.xlsx` };
+}
+
+/** 设置订单税率（百分比 0–100） */
+export function setOrderTaxRate(id: number, taxRate: number) {
+  return request.patch<unknown, SalesOrder>(`/orders/${id}/tax-rate`, { taxRate });
 }
 
 function stamp() {

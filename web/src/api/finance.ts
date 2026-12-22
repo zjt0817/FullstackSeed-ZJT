@@ -19,6 +19,10 @@ export interface ProfitReportItem {
   skuCode: string;
   quantity: number;
   revenue: number;
+  /** 不含税收入 = 含税收入 ÷ (1 + 税率%) */
+  revenueExTax: number;
+  /** 税额 = 含税收入 − 不含税收入 */
+  taxAmount: number;
   cost: number;
   grossProfit: number;
   marginRate: number;
@@ -28,6 +32,8 @@ export interface ProfitReport {
   items: ProfitReportItem[];
   totals: {
     revenue: number;
+    revenueExTax: number;
+    taxAmount: number;
     cost: number;
     grossProfit: number;
     marginRate: number;
@@ -70,7 +76,7 @@ export function createFinanceEntry(data: {
   return request.post<unknown, FinanceEntry>('/finance/entries', data);
 }
 
-export function getProfitReport(params: { from?: string; to?: string } = {}) {
+export function getProfitReport(params: { from?: string; to?: string; taxRate?: number } = {}) {
   return request.get<unknown, ProfitReport>('/finance/reports/profit', { params });
 }
 
@@ -105,8 +111,8 @@ export function getTurnoverReport(params: { thresholdDays?: number; slowOnly?: b
   return request.get<unknown, TurnoverReport>('/finance/reports/turnover', { params });
 }
 
-/** 导出财务报表（毛利 / 对账 / 周转）为 Excel。带上当前日期范围。 */
-export async function exportFinanceReports(params: { from?: string; to?: string } = {}): Promise<{
+/** 导出财务报表（毛利 / 对账 / 周转）为 Excel。带上当前日期范围与默认税率。 */
+export async function exportFinanceReports(params: { from?: string; to?: string; taxRate?: number } = {}): Promise<{
   blob: Blob;
   filename: string;
 }> {
@@ -116,6 +122,7 @@ export async function exportFinanceReports(params: { from?: string; to?: string 
     params: {
       ...(params.from ? { from: params.from } : {}),
       ...(params.to ? { to: params.to } : {}),
+      ...(params.taxRate ? { taxRate: params.taxRate } : {}),
     },
   });
   return { blob, filename: `财务报表-${exportStamp()}.xlsx` };

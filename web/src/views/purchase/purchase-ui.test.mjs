@@ -67,6 +67,13 @@ test('采购单支持退货：逐行填写退货数量（不超过已入库未�
   assert.match(orders, /按填写数量退货/);
 });
 
+test('采购单支持税率设置（新建与详情）', () => {
+  assert.match(orders, /setPurchaseOrderTaxRate/);
+  assert.match(orders, /createForm\.taxRate/);
+  assert.match(orders, /detailTaxRate/);
+  assert.match(orders, /saveTaxRate/);
+});
+
 test('状态机在界面上有对应标签（草稿/已下单/已入库/已取消）', () => {
   for (const label of ['草稿', '已下单', '已入库', '已取消']) {
     assert.match(orders, new RegExp(label));

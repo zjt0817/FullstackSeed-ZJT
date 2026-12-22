@@ -31,6 +31,7 @@ const turnover = ref<TurnoverReport | null>(null);
 const slowOnly = ref(false);
 const thresholdDays = ref(90);
 const dateRange = ref<[string, string] | null>(null);
+const defaultTaxRate = ref(0);
 const exporting = ref(false);
 const exportingInventory = ref(false);
 
@@ -52,6 +53,7 @@ async function handleExportFinance() {
     const { blob, filename } = await exportFinanceReports({
       from: from ? `${from}T00:00:00` : undefined,
       to: to ? `${to}T23:59:59` : undefined,
+      taxRate: defaultTaxRate.value || undefined,
     });
     download(blob, filename);
     ElMessage.success('财务报表已导出');
@@ -77,6 +79,7 @@ async function loadProfit() {
   profit.value = await getProfitReport({
     from: from ? `${from}T00:00:00` : undefined,
     to: to ? `${to}T23:59:59` : undefined,
+    taxRate: defaultTaxRate.value || undefined,
   });
 }
 
@@ -132,6 +135,18 @@ onMounted(() => void loadAll());
             end-placeholder="结束日期"
             @change="loadProfit"
           />
+          <span class="rep-toolbar__label">默认税率</span>
+          <el-input-number
+            v-model="defaultTaxRate"
+            :min="0"
+            :max="100"
+            :precision="2"
+            :step="1"
+            size="small"
+            style="width: 110px"
+            @change="loadProfit"
+          />
+          <span class="rep-toolbar__label">%</span>
         </template>
         <template v-if="activeTab === 'turnover'">
           <span class="rep-toolbar__label">积压阈值</span>
@@ -162,7 +177,13 @@ onMounted(() => void loadAll());
       <template v-if="activeTab === 'profit'">
         <div v-if="profit" class="rep-summary">
           <div class="rep-summary__item">
-            <span>收入</span><b>¥{{ profit.totals.revenue.toFixed(2) }}</b>
+            <span>收入(含税)</span><b>¥{{ profit.totals.revenue.toFixed(2) }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>不含税收入</span><b>¥{{ profit.totals.revenueExTax.toFixed(2) }}</b>
+          </div>
+          <div class="rep-summary__item">
+            <span>税额</span><b>¥{{ profit.totals.taxAmount.toFixed(2) }}</b>
           </div>
           <div class="rep-summary__item">
             <span>成本</span><b>¥{{ profit.totals.cost.toFixed(2) }}</b>
@@ -179,8 +200,14 @@ onMounted(() => void loadAll());
         <el-table :data="profit?.items ?? []" size="small" empty-text="还没有订单数据">
           <el-table-column prop="skuCode" label="SKU 编码" min-width="170" />
           <el-table-column prop="quantity" label="销量" width="90" />
-          <el-table-column label="收入" width="120">
+          <el-table-column label="收入(含税)" width="120">
             <template #default="{ row }">¥{{ Number(row.revenue).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column label="不含税收入" width="120">
+            <template #default="{ row }">¥{{ Number(row.revenueExTax ?? 0).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column label="税额" width="100">
+            <template #default="{ row }">¥{{ Number(row.taxAmount ?? 0).toFixed(2) }}</template>
           </el-table-column>
           <el-table-column label="成本" width="120">
             <template #default="{ row }">¥{{ Number(row.cost).toFixed(2) }}</template>

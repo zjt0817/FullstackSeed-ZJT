@@ -50,6 +50,16 @@ export class SalesOrder {
   @Column({ type: 'varchar', length: 8, default: 'CNY' })
   currency: string;
 
+  /** 税率（百分比，13 = 13%）；金额是含税金额，报表/导出时拆分价税 */
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  taxRate: number;
+
   @Column({ type: 'timestamp', nullable: true })
   orderedAt: Date | null;
 

@@ -533,6 +533,22 @@ export class OrderService {
   }
 
   /**
+   * 设置订单税率（方向二：财税轻量）。
+   * 金额是含税金额，税率只影响报表/导出的价税拆分；0–100 的百分比。
+   */
+  async setTaxRate(id: number, taxRate: number) {
+    const order = await this.orderRepository.findOne({ where: { id } });
+    if (!order) throw new NotFoundException('订单不存在');
+    const value = Number(taxRate);
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new BadRequestException('税率必须在 0 到 100 之间');
+    }
+    const rate = Math.round(value * 100) / 100;
+    await this.orderRepository.update(id, { taxRate: rate });
+    return { ...order, taxRate: rate };
+  }
+
+  /**
    * 重试某订单的应收记账。
    *
    * 记账本身幂等，重试安全：成功则清空 financeError；仍失败则更新失败原因。

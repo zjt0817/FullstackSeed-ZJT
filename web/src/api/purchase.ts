@@ -82,6 +82,8 @@ export interface PurchaseOrder {
   supplierId: number | null;
   status: 'draft' | 'ordered' | 'received' | 'cancelled' | string;
   totalAmount: number;
+  /** 税率（百分比，13 = 13%）；金额为含税金额 */
+  taxRate?: number;
   warehouse: string;
   remark: string;
   orderedAt: string | null;
@@ -95,6 +97,7 @@ export interface CreatePurchaseOrderInput {
   supplierId?: number;
   warehouse?: string;
   remark?: string;
+  taxRate?: number;
   items: Array<{ skuCode: string; productName?: string; quantity: number; unitCost: number }>;
 }
 
@@ -129,6 +132,11 @@ export function receivePurchaseOrder(
 
 export function cancelPurchaseOrder(id: number) {
   return request.patch<unknown, PurchaseOrder>(`/purchase-orders/${id}/status`, { status: 'cancelled' });
+}
+
+/** 设置采购单税率（百分比 0–100） */
+export function setPurchaseOrderTaxRate(id: number, taxRate: number) {
+  return request.patch<unknown, PurchaseOrder>(`/purchase-orders/${id}/tax-rate`, { taxRate });
 }
 
 export interface PurchaseReturn {

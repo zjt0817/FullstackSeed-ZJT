@@ -271,7 +271,8 @@ export class FinanceService {
    * 毛利 = 收入 − 成本。取消的订单不计入。
    * 成本用快照不用当前采购价 —— 快照在下单时冻结，改采购价不影响历史毛利。
    */
-  async profitReport(options: { from?: string; to?: string } = {}) {
+  async profitReport(options: { from?: string; to?: string; taxRate?: number } = {}) {
+    const fallbackTaxRate = Math.min(Math.max(Number(options.taxRate) || 0, 0), 100);
     const qb = this.orderItemRepo
       .createQueryBuilder('item')
       .innerJoin(SalesOrder, 'o', 'o.id = item.orderId')
@@ -286,6 +287,13 @@ export class FinanceService {
         'SUM(item.costPriceSnapshot * (item.quantity - COALESCE(item.returnedQty, 0)))',
         'cost',
       )
+      // 价税拆分：订单税率为 0 时用传入的默认税率（导出接口可带 taxRate）
+      .addSelect(
+        `SUM(item.unitPrice * (item.quantity - COALESCE(item.returnedQty, 0))
+          / (1 + (CASE WHEN o.taxRate > 0 THEN o.taxRate ELSE :fallbackTaxRate END) / 100))`,
+        'revenueExTax',
+      )
+      .setParameter('fallbackTaxRate', fallbackTaxRate)
       .where('o.status != :cancelled', { cancelled: 'cancelled' });
     if (options.from) qb.andWhere('o.orderedAt >= :from', { from: options.from });
     if (options.to) qb.andWhere('o.orderedAt <= :to', { to: options.to });
@@ -295,10 +303,14 @@ export class FinanceService {
       const revenue = Math.round((Number(row.revenue) || 0) * 100) / 100;
       const cost = Math.round((Number(row.cost) || 0) * 100) / 100;
       const grossProfit = Math.round((revenue - cost) * 100) / 100;
+      const revenueExTax = Math.round((Number(row.revenueExTax) || 0) * 100) / 100;
+      const taxAmount = Math.round((revenue - revenueExTax) * 100) / 100;
       return {
         skuCode: row.skuCode,
         quantity: Number(row.quantity) || 0,
         revenue,
+        revenueExTax,
+        taxAmount,
         cost,
         grossProfit,
         marginRate: revenue > 0 ? Math.round((grossProfit / revenue) * 10000) / 10000 : 0,
@@ -307,10 +319,12 @@ export class FinanceService {
     const totals = items.reduce(
       (acc, item) => ({
         revenue: Math.round((acc.revenue + item.revenue) * 100) / 100,
+        revenueExTax: Math.round((acc.revenueExTax + item.revenueExTax) * 100) / 100,
+        taxAmount: Math.round((acc.taxAmount + item.taxAmount) * 100) / 100,
         cost: Math.round((acc.cost + item.cost) * 100) / 100,
         grossProfit: Math.round((acc.grossProfit + item.grossProfit) * 100) / 100,
       }),
-      { revenue: 0, cost: 0, grossProfit: 0 },
+      { revenue: 0, revenueExTax: 0, taxAmount: 0, cost: 0, grossProfit: 0 },
     );
     return {
       items,

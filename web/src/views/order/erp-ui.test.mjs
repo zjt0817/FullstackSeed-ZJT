@@ -64,6 +64,14 @@ test('订单页支持销售退货：逐行填写退货数量（不超过可退�
   assert.match(src, /按填写数量退货/);
 });
 
+test('订单详情支持设置税率并展示价税拆分', () => {
+  const src = files['order/Index.vue'];
+  assert.match(src, /setOrderTaxRate/);
+  assert.match(src, /saveTaxRate/);
+  assert.match(src, /不含税金额/);
+  assert.match(src, /税额/);
+});
+
 test('SKU 页面模板可编译', () => {
   for (const name of ['product-sku/Index.vue', 'product-sku/SkuPricingPanel.vue']) {
     const { descriptor } = parse(files[name]);

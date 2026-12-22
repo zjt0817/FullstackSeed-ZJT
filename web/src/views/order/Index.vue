@@ -9,6 +9,7 @@ import {
   getOrders,
   getOrderSummary,
   returnOrder,
+  setOrderTaxRate,
   syncOrders,
   type SalesOrder,
   type SalesOrderItem,
@@ -37,6 +38,8 @@ const detail = ref<(SalesOrder & { items: SalesOrderItem[] }) | null>(null);
 const detailLoading = ref(false);
 const returnQty = ref<Record<number, number>>({});
 const returning = ref(false);
+const taxRate = ref(0);
+const savingTaxRate = ref(false);
 
 const statusOptions = [
   { label: '全部', value: '' },
@@ -104,12 +107,26 @@ async function openDetail(row: SalesOrder) {
   detailLoading.value = true;
   try {
     detail.value = await getOrder(row.id);
+    taxRate.value = Number(detail.value.taxRate) || 0;
     returnQty.value = {};
     for (const item of detail.value.items ?? []) {
       returnQty.value[item.id] = 0;
     }
   } finally {
     detailLoading.value = false;
+  }
+}
+
+async function saveTaxRate() {
+  if (!detail.value || savingTaxRate.value) return;
+  savingTaxRate.value = true;
+  try {
+    await setOrderTaxRate(detail.value.id, Number(taxRate.value) || 0);
+    ElMessage.success('税率已保存');
+    await openDetail(detail.value);
+    await load();
+  } finally {
+    savingTaxRate.value = false;
   }
 }
 
@@ -241,6 +258,23 @@ onMounted(() => {
             <span>平台订单号：<b>{{ detail.platformOrderId }}</b></span>
             <span>状态：<b>{{ statusLabel[detail.status] || detail.status }}</b></span>
             <span>金额：<b>¥{{ Number(detail.totalAmount).toFixed(2) }}</b></span>
+            <span class="order-detail__tax">
+              税率
+              <el-input-number
+                v-model="taxRate"
+                :min="0"
+                :max="100"
+                :precision="2"
+                size="small"
+                style="width: 96px"
+              />
+              %
+              <el-button size="small" :loading="savingTaxRate" @click="saveTaxRate">保存</el-button>
+            </span>
+          </div>
+          <div v-if="Number(taxRate) > 0" class="order-detail__tax-split">
+            不含税金额 ¥{{ (Number(detail.totalAmount) / (1 + Number(taxRate) / 100)).toFixed(2) }} ·
+            税额 ¥{{ (Number(detail.totalAmount) - Number(detail.totalAmount) / (1 + Number(taxRate) / 100)).toFixed(2) }}
           </div>
           <el-table :data="detail.items" size="small">
             <el-table-column prop="skuCode" label="SKU 编码" min-width="150" />
@@ -318,6 +352,18 @@ onMounted(() => {
   margin-bottom: 12px;
   font-size: 13px;
   color: var(--el-text-color-regular);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.order-detail__tax {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.order-detail__tax-split {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 .is-loss {
   color: var(--el-color-danger);

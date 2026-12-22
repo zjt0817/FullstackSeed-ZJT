@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { SalesOrder } from '../order/entities/sales-order.entity';
 import { SalesOrderItem } from '../order/entities/sales-order-item.entity';
 import { FinanceService } from './finance.service';
+import { normalizeTaxRate, splitTax } from './tax.util';
 
 /** 导出上限：超过就报错而不是静默截断 —— 截断会让报表看起来「少了几单数据」 */
 export const ERP_EXPORT_MAX_ROWS = 20000;
@@ -59,8 +60,11 @@ export class ErpExportService {
   /**
    * 订单导出：一行一个订单明细（一个订单多个 SKU 会展开成多行），
    * 附成本快照与毛利，方便业务直接在 Excel 里透视。
+   *
+   * 价税拆分：优先用订单自己的 taxRate，为 0 时回落参数 taxRate（导出接口可带）。
    */
-  async exportOrders(options: { status?: string; keyword?: string } = {}) {
+  async exportOrders(options: { status?: string; keyword?: string; taxRate?: number } = {}) {
+    const fallbackTaxRate = normalizeTaxRate(options.taxRate ?? 0);
     const qb = this.orderRepo.createQueryBuilder('o');
     if (options.status) qb.andWhere('o.status = :status', { status: options.status });
     if (options.keyword) qb.andWhere('o.platformOrderId LIKE :kw', { kw: `%${options.keyword}%` });
@@ -83,13 +87,18 @@ export class ErpExportService {
 
     const rows: Array<Record<string, string | number>> = [];
     for (const order of orders) {
+      const orderTaxRate = Number(order.taxRate) > 0 ? normalizeTaxRate(order.taxRate) : fallbackTaxRate;
       const orderItems = itemsByOrder.get(order.id) ?? [];
       if (!orderItems.length) {
+        const split = splitTax(Number(order.totalAmount), orderTaxRate);
         rows.push({
           platformOrderId: order.platformOrderId,
           platform: order.platform,
           status: order.status,
           totalAmount: Number(order.totalAmount),
+          taxRate: orderTaxRate,
+          amountExTax: split.amountExTax,
+          taxAmount: split.taxAmount,
           buyerName: order.buyerName ?? '',
           skuCode: '',
           productName: '',
@@ -103,6 +112,8 @@ export class ErpExportService {
         continue;
       }
       for (const item of orderItems) {
+        const lineAmount = Math.round(Number(item.unitPrice) * Number(item.quantity) * 100) / 100;
+        const split = splitTax(lineAmount, orderTaxRate);
         const grossProfit =
           Math.round((Number(item.unitPrice) - Number(item.costPriceSnapshot)) * Number(item.quantity) * 100) / 100;
         rows.push({
@@ -110,6 +121,9 @@ export class ErpExportService {
           platform: order.platform,
           status: order.status,
           totalAmount: Number(order.totalAmount),
+          taxRate: orderTaxRate,
+          amountExTax: split.amountExTax,
+          taxAmount: split.taxAmount,
           buyerName: order.buyerName ?? '',
           skuCode: item.skuCode,
           productName: item.productName,
@@ -131,6 +145,9 @@ export class ErpExportService {
           { header: '平台', key: 'platform', width: 10 },
           { header: '状态', key: 'status', width: 12 },
           { header: '订单金额', key: 'totalAmount', width: 12 },
+          { header: '税率(%)', key: 'taxRate', width: 10 },
+          { header: '行不含税金额', key: 'amountExTax', width: 14 },
+          { header: '行税额', key: 'taxAmount', width: 12 },
           { header: '买家', key: 'buyerName', width: 16 },
           { header: 'SKU 编码', key: 'skuCode', width: 20 },
           { header: '商品名称', key: 'productName', width: 30 },
@@ -190,7 +207,7 @@ export class ErpExportService {
   }
 
   /** 财务报表导出：毛利 / 对账 / 周转 三个 sheet 一次导出 */
-  async exportFinanceReports(options: { from?: string; to?: string } = {}) {
+  async exportFinanceReports(options: { from?: string; to?: string; taxRate?: number } = {}) {
     const [profit, reconciliation, turnover] = await Promise.all([
       this.financeService.profitReport(options),
       this.financeService.reconciliationReport(),
@@ -202,6 +219,8 @@ export class ErpExportService {
         skuCode: item.skuCode,
         quantity: item.quantity,
         revenue: item.revenue,
+        revenueExTax: item.revenueExTax,
+        taxAmount: item.taxAmount,
         cost: item.cost,
         grossProfit: item.grossProfit,
         marginRate: item.marginRate,
@@ -210,6 +229,8 @@ export class ErpExportService {
         skuCode: '合计',
         quantity: profit.items.reduce((s, i) => s + i.quantity, 0),
         revenue: profit.totals.revenue,
+        revenueExTax: profit.totals.revenueExTax,
+        taxAmount: profit.totals.taxAmount,
         cost: profit.totals.cost,
         grossProfit: profit.totals.grossProfit,
         marginRate: profit.totals.marginRate,
@@ -240,7 +261,9 @@ export class ErpExportService {
         columns: [
           { header: 'SKU 编码', key: 'skuCode', width: 22 },
           { header: '销量', key: 'quantity', width: 10 },
-          { header: '收入', key: 'revenue', width: 12 },
+          { header: '收入(含税)', key: 'revenue', width: 12 },
+          { header: '不含税收入', key: 'revenueExTax', width: 12 },
+          { header: '税额', key: 'taxAmount', width: 10 },
           { header: '成本', key: 'cost', width: 12 },
           { header: '毛利', key: 'grossProfit', width: 12 },
           { header: '毛利率', key: 'marginRate', width: 10 },

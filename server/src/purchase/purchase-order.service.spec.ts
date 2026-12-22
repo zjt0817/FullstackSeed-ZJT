@@ -545,4 +545,35 @@ describe('PurchaseOrderService 纯逻辑', () => {
       expect(itemRepo.save).toHaveBeenCalled();
     });
   });
+
+  describe('setTaxRate（采购税率）', () => {
+    function makeService() {
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue({ id: 1, poNo: 'PO-1', taxRate: 0 }),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const itemRepo = { find: jest.fn().mockResolvedValue([]) };
+      const service = new PurchaseOrderService(
+        orderRepo as never,
+        itemRepo as never,
+        {} as never,
+        {} as never,
+      );
+      return { service, orderRepo };
+    }
+
+    it('保存税率并返回采购单', async () => {
+      const { service, orderRepo } = makeService();
+      const result = await service.setTaxRate(1, 13);
+      expect(orderRepo.update).toHaveBeenCalledWith(1, { taxRate: 13 });
+      expect(result.taxRate).toBe(13);
+    });
+
+    it('税率越界或非法值拒绝', async () => {
+      const { service, orderRepo } = makeService();
+      await expect(service.setTaxRate(1, -1)).rejects.toThrow('0 到 100');
+      await expect(service.setTaxRate(1, 101)).rejects.toThrow('0 到 100');
+      expect(orderRepo.update).not.toHaveBeenCalled();
+    });
+  });
 });
