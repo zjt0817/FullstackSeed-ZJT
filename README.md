@@ -1,19 +1,19 @@
-# FullstackSeed
+# TaprootAI
 
-FullstackSeed 是一个面向中后台与 AI 业务的全栈项目开发框架 / 平台基座。它不仅提供登录鉴权、权限、菜单、日志、文件与标准 CRUD 等通用能力，也已经集成知识库检索、商品与 SKU、AI 客服、人工接待和内部 Agent 工作台，可用于快速搭建企业管理系统、知识服务和智能业务应用。
+TaprootAI 是一个面向中后台与 AI 业务的全栈项目开发框架 / 平台基座。它不仅提供登录鉴权、权限、菜单、日志、文件与标准 CRUD 等通用能力，也已经集成知识库检索、商品与 SKU、AI 客服、人工接待和内部 Agent 工作台，可用于快速搭建企业管理系统、知识服务和智能业务应用。
 
 项目采用前后端分离架构，同时包含管理后台、NestJS API 服务和面向访客的客服 H5。业务模块可以沿用项目内 Demo 与公共组件继续扩展，无需重复搭建基础设施。
 
 ## 仓库
 
-- 主仓库：[`zjt0817/FullstackSeed-ZJT`](https://github.com/zjt0817/FullstackSeed-ZJT)
+- 主仓库：[`zjt0817/TaprootAI`](https://github.com/zjt0817/TaprootAI)
 - 克隆：
 
 ```powershell
-git clone https://github.com/zjt0817/FullstackSeed-ZJT.git FullstackSeed
+git clone https://github.com/zjt0817/TaprootAI.git TaprootAI
 ```
 
-上游来源 [`fancyhejianyang/FullstackSeed`](https://github.com/fancyhejianyang/FullstackSeed) 作为只读参照，本仓库的实际开发与发布以 `origin`（即 `FullstackSeed-ZJT`）为准。
+本仓库为独立项目，开发与发布均以 `origin`（即 `TaprootAI`）为准。
 
 ## 项目组成
 
@@ -71,7 +71,7 @@ git clone https://github.com/zjt0817/FullstackSeed-ZJT.git FullstackSeed
 ## 目录结构
 
 ```text
-FullstackSeed/
+TaprootAI/
 ├─ server/                 # NestJS 后端
 ├─ web/                    # Vue 管理后台
 ├─ customer-service-h5/    # 客服访客 H5
@@ -96,8 +96,8 @@ FullstackSeed/
 ### 0. 获取代码
 
 ```powershell
-git clone https://github.com/zjt0817/FullstackSeed-ZJT.git FullstackSeed
-Set-Location FullstackSeed
+git clone https://github.com/zjt0817/TaprootAI.git TaprootAI
+Set-Location TaprootAI
 ```
 
 ### 1. 环境准备
