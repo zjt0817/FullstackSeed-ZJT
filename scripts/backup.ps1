@@ -2,18 +2,18 @@
 #
 # 现状：数据只有一份（MySQL 约 5MB、uploads 约 124MB），误删或磁盘故障不可恢复。
 # 这里做两层：
-#   1. 每天 03:00 用 mysqldump 全量导出到 C:\FullstackSeedBackups\db，保留最近 7 份；
+#   1. 每天 03:00 用 mysqldump 全量导出到 C:\TaprootAIBackups\db，保留最近 7 份；
 #   2. uploads 用 robocopy /E 增量复制到同目录下的 uploads（只增不删，
 #      误删源文件后备份里仍然留着）。
 #
-# 注意：同机备份只能防误删，防不了整块盘坏。真正重要时把 C:\FullstackSeedBackups
+# 注意：同机备份只能防误删，防不了整块盘坏。真正重要时把 C:\TaprootAIBackups
 # 同步到外接盘或网盘（脚本末尾留了位置）。
 #
 # 用法：powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1
 #      加 -Verify 会在备份后连一次库做行数校验（慢一点，适合手工跑）。
 
 param(
-  [string]$DestRoot = 'C:\FullstackSeedBackups',
+  [string]$DestRoot = 'C:\TaprootAIBackups',
   [int]$KeepDays = 7,
   [switch]$Verify
 )
@@ -148,7 +148,7 @@ if ($Verify -and $ok -and (Test-Path $mysqlExe)) {
 }
 
 # ---- 同机备份的局限：需要异地时在这里接同步（外接盘 / 网盘 / 对象存储） ----
-# robocopy $DestRoot \\?\E:\FullstackSeedBackups /E /R:1 /W:1
+# robocopy $DestRoot \\?\E:\TaprootAIBackups /E /R:1 /W:1
 
 if ($ok) { Write-Log '备份结束：成功'; exit 0 }
 Write-Log '备份结束：失败，请检查上面日志'

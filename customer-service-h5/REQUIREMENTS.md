@@ -2,7 +2,7 @@
 
 AI 客服服务（H5）功能需求。
 
-> 仓库说明：本项目作为 FullstackSeed 的 `customer-service-h5/` 子目录维护，不保留独立 `.git`。当前正式接待入口、服务端接口、会话凭证、排队和人工接手规则以 [`RECEPTION.md`](RECEPTION.md) 为准；下方旧版需求仅保留为最初页面范围记录。
+> 仓库说明：本项目作为 TaprootAI 的 `customer-service-h5/` 子目录维护，不保留独立 `.git`。当前正式接待入口、服务端接口、会话凭证、排队和人工接手规则以 [`RECEPTION.md`](RECEPTION.md) 为准；下方旧版需求仅保留为最初页面范围记录。
 
 ## 项目形态
 

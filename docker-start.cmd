@@ -19,7 +19,7 @@ if errorlevel 1 goto wait_engine
 
 :engine_ok
 echo [2/3] Starting containers (mysql + server + web)...
-cd /d D:\FullstackSeed\deploy
+cd /d D:\TaprootAI\deploy
 docker compose up -d
 if errorlevel 1 goto failed
 
@@ -39,6 +39,6 @@ pause
 exit /b 1
 
 :failed
-echo ERROR: docker compose up failed. Run "docker compose logs" in D:\FullstackSeed\deploy
+echo ERROR: docker compose up failed. Run "docker compose logs" in D:\TaprootAI\deploy
 pause
 exit /b 1

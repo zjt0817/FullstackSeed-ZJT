@@ -7,7 +7,7 @@ import { Public } from '../common/decorators/public.decorator';
 /**
  * 公开的运行时配置：不鉴权、不含敏感信息。
  *
- * 用途是让浏览器插件自己找到后端地址——插件在后台页面读 `<meta name="fullstackseed-api">`，
+ * 用途是让浏览器插件自己找到后端地址——插件在后台页面读 `<meta name="taprootai-api">`，
  * 再由前端把它写进页面。这样换了 IP 或域名，同事不用再手改插件里的地址。
  */
 @ApiTags('PublicConfig')

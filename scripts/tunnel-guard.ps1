@@ -1,4 +1,4 @@
-﻿# tunnel-guard.ps1 - 公网图片隧道巡检（10 分钟一次，由计划任务 FullstackSeed-TunnelGuard 调起）
+﻿# tunnel-guard.ps1 - 公网图片隧道巡检（10 分钟一次，由计划任务 TaprootAI-TunnelGuard 调起）
 #
 # 背景：quick tunnel 会被 Cloudflare 撤销（日志里表现为 Unauthorized: Tunnel not found），
 # 此时 cloudflared 进程还在、域名却已解析不到，妙手抓图全部失败。旧看门狗（TemuQuickTunnel）
@@ -62,7 +62,7 @@ function Get-EnvUrl {
 }
 
 # ---- 单实例互斥：避免与手动 daily-start / 上一轮巡检重叠 ----
-$mutex = New-Object System.Threading.Mutex($false, 'Global\FullstackSeedTunnelGuard')
+$mutex = New-Object System.Threading.Mutex($false, 'Global\TaprootAITunnelGuard')
 if (-not $mutex.WaitOne(0)) {
   Write-Log '已有巡检在运行，本次跳过'
   exit 0

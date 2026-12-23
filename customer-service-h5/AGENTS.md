@@ -4,8 +4,8 @@
 
 ## 仓库归属
 
-- 本项目已迁入 FullstackSeed 主仓库的 `customer-service-h5/`，不再作为独立 Git 仓库维护。
-- 目录内不得创建或恢复嵌套 `.git`；提交、分支和版本历史统一由 FullstackSeed 根仓库管理。
+- 本项目已迁入 TaprootAI 主仓库的 `customer-service-h5/`，不再作为独立 Git 仓库维护。
+- 目录内不得创建或恢复嵌套 `.git`；提交、分支和版本历史统一由 TaprootAI 根仓库管理。
 - 对接后端位于根仓库 `server/src/customer-service/`，后台接待页位于 `web/src/views/customer-service/`。
 
 ## 正式接待入口（2026-10-09）

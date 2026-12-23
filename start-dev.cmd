@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title FullstackSeed - 启动本地开发环境
+title TaprootAI - 启动本地开发环境
 
 set "MYSQL_BASE=D:\mysql-local\mysql\mysql-8.0.29-winx64"
 set "MYSQL_DATA=D:\mysql-local\data"
-set "ROOT=D:\FullstackSeed"
+set "ROOT=D:\TaprootAI"
 
 echo [1/3] 启动 MySQL ...
 sc query MySQLSeed >nul 2>&1

@@ -67,7 +67,7 @@ async function loadConfig() {
 }
 
 /**
- * 后台页面会在 head 里写入 <meta name="fullstackseed-api">，
+ * 后台页面会在 head 里写入 <meta name="taprootai-api">，
  * 打开插件时顺手读一次，同事就不用再去选项里手填 IP / 域名。
  * 只读取这一个 meta，不碰页面其它内容；读不到就保持原配置。
  */
@@ -77,7 +77,7 @@ async function detectApiBase(tab) {
   try {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => document.querySelector('meta[name="fullstackseed-api"]')?.content || '',
+      func: () => document.querySelector('meta[name="taprootai-api"]')?.content || '',
     });
     return String(result?.result || '').trim().replace(/\/+$/, '');
   } catch {

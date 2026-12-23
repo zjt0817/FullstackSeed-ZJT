@@ -4,7 +4,7 @@
 
 ## 安装（Edge / Chrome，可同时装）
 
-1. 解压 `fullstackseed-1688-collector.zip`。
+1. 解压 `taprootai-1688-collector.zip`。
 2. 打开浏览器扩展管理页（Edge 为 `edge://extensions`，Chrome 为 `chrome://extensions`），开启「开发人员模式」。
 3. 选择「加载解压缩的扩展程序」，选中解压后的 `1688-collector` 文件夹。
 4. 在 TaprootAI 打开「1688 选品」(`/sourcing`) 的「浏览器插件连接」区域，点击「生成插件令牌」。复制令牌；令牌只显示一次。

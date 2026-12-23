@@ -31,7 +31,7 @@ http://localhost:8000
 默认持久化目录：
 
 ```text
-D:\AllProjects\FullstackSeed\chroma-data
+D:\TaprootAI\chroma-data
 ```
 
 该目录已加入根目录 `.gitignore`，只作为本机运行数据，不提交到代码仓库。

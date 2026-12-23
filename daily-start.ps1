@@ -4,7 +4,7 @@
 # 新域名只有重启后端才会被读进 process.env。所以「起隧道 + 重启服务」必须成对执行。
 #
 # 现在的分工：
-#   - 隧道与 node 进程都由计划任务 FullstackSeed-Services 以 SYSTEM 账户启动，注销不中断；
+#   - 隧道与 node 进程都由计划任务 TaprootAI-Services 以 SYSTEM 账户启动，注销不中断；
 #   - 本脚本只做「必要时编译 + 触发任务 + 校验」，不自己起任何常驻进程。
 #
 # 用法（管理员身份）：
@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $envPath = Join-Path $root 'server\.env'
-$taskName = 'FullstackSeed-Services'
+$taskName = 'TaprootAI-Services'
 $ok = $true
 
 function Write-Step($msg) { Write-Host ''; Write-Host "== $msg" -ForegroundColor Cyan }

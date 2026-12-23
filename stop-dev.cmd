@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title FullstackSeed - 停止开发环境
+title TaprootAI - 停止开发环境
 
 echo 关闭前端 / 后端窗口 ...
 taskkill /FI "WINDOWTITLE eq seed-server*" /T /F >nul 2>&1

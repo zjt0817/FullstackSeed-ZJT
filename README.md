@@ -197,11 +197,11 @@ powershell -ExecutionPolicy Bypass -File .\publish.ps1
 
 - **商品结果有乐观锁**：`miaoshou_product_results` 带 `version` + `updatedBy`，前端保存时回传版本号，不一致返回 **409**「该商品已被 XX 修改，请刷新后再保存」，不再静默覆盖。不带 `expectedVersion` 的调用（脚本、旧前端）仍是后写生效。
 - **妙手排队可见**：妙手接口按账号串行（`MIAOSHOU_MIN_INTERVAL_MS`，默认 1200ms，由运行态存储跨实例排号）。`GET /api/channels/miaoshou/temu-full/queue` 返回 `queueAhead` / `waitMs`（只读，查询本身不占号），工作台状态栏每 5 秒刷新一次，显示「妙手排队 N 个 · 约 X 秒」，空闲时不显示排队字样。多人共用一套凭证时，看到排队就先别重复点提交。
-- **每天自动备份**：计划任务 `FullstackSeed-Backup`（SYSTEM，每日 03:00）跑 `scripts/backup.ps1`，`mysqldump` 全量 + `robocopy /E` 增量到 `C:\FullstackSeedBackups`，数据库保留 7 份，日志 `.tmp/logs/backup.log`。手工跑加 `-Verify` 会额外做一次连库校验；同机备份只防误删，防不了整块盘坏。
+- **每天自动备份**：计划任务 `TaprootAI-Backup`（SYSTEM，每日 03:00）跑 `scripts/backup.ps1`，`mysqldump` 全量 + `robocopy /E` 增量到 `C:\TaprootAIBackups`，数据库保留 7 份，日志 `.tmp/logs/backup.log`。手工跑加 `-Verify` 会额外做一次连库校验；同机备份只防误删，防不了整块盘坏。
 - **公网前缀以 `.env` 为唯一来源**。2026-11 起 `storage-config.json` 不再覆盖 `UPLOAD_PUBLIC_BASE_URL`（该文件只保存 OSS 等字段），改完 `.env` 重启即生效，`start-image-tunnel.ps1` 也只改 `.env`。`/api/storage-config` 里的 `publicBaseUrlSource` 会显示当前值来自 `env` 还是 `file`，用来排障。
-- **插件地址可自动识别**。前端会把后端地址写进页面 `<meta name="fullstackseed-api">`（来源 `GET /api/public-config`），插件打开时读取它。所以换 IP 或域名后，同事只要打开一次后台页面再点插件图标，地址就自动更新，不用手改选项。
+- **插件地址可自动识别**。前端会把后端地址写进页面 `<meta name="taprootai-api">`（来源 `GET /api/public-config`），插件打开时读取它。所以换 IP 或域名后，同事只要打开一次后台页面再点插件图标，地址就自动更新，不用手改选项。
 - **隧道不会无谓重建**：`.env` 里的地址当前能返回 200 且 cloudflared 在跑时，`publish.ps1 -WithTunnel` 直接复用，不换域名。
-- **隧道掉了会自动重建**：计划任务 `FullstackSeed-TunnelGuard`（SYSTEM 账户，开机后 2 分钟起、之后每 10 分钟）跑 `scripts/tunnel-guard.ps1`：探测 `.env` 里的公网地址，只有「本机出网正常 + 该地址非 200」时才重建隧道并重启后端，日志在 `.tmp/logs/tunnel-guard.log`。手动跑：`powershell -ExecutionPolicy Bypass -File .\scripts\tunnel-guard.ps1`，加 `-DryRun` 只探测不处理。
+- **隧道掉了会自动重建**：计划任务 `TaprootAI-TunnelGuard`（SYSTEM 账户，开机后 2 分钟起、之后每 10 分钟）跑 `scripts/tunnel-guard.ps1`：探测 `.env` 里的公网地址，只有「本机出网正常 + 该地址非 200」时才重建隧道并重启后端，日志在 `.tmp/logs/tunnel-guard.log`。手动跑：`powershell -ExecutionPolicy Bypass -File .\scripts\tunnel-guard.ps1`，加 `-DryRun` 只探测不处理。
 - **旧的 `TemuQuickTunnel` 看门狗已停用**（任务 Disabled，脚本改名为 `tunnel-watchdog.ps1.disabled-20261126`）。它读的是固定日志 `C:\Windows\Temp\miaoshou-image-tunnel.log`，会把 `.env` 反复改回旧域名，和上面的机制抢同一个配置项。
 - **临时隧道有频率限制**：短时间内反复重建会返回 429（`quick tunnel provisioning failed with status 429`），等 5–10 分钟再试。正常开机一次只建一条，不受影响。
 - 想彻底摆脱域名漂移，用自有域名建命名隧道（`cloudflared tunnel create`），地址固定、不限频，也不需要每次重启后端。
@@ -220,13 +220,13 @@ powershell -ExecutionPolicy Bypass -File .\publish.ps1
    ```powershell
    Set-NetIPInterface -InterfaceAlias '以太网' -Dhcp Enabled   # 会移除静态地址
    ```
-2. **开机自启**：计划任务 `FullstackSeed-Services`，以 SYSTEM 账户在开机 30 秒后执行
-   `powershell -File D:\FullstackSeed\publish.ps1 -SkipBuild -NodePath "C:\Program Files\nodejs\node.exe"`。
+2. **开机自启**：计划任务 `TaprootAI-Services`，以 SYSTEM 账户在开机 30 秒后执行
+   `powershell -File D:\TaprootAI\publish.ps1 -SkipBuild -NodePath "C:\Program Files\nodejs\node.exe"`。
    进程归属 SYSTEM，注销或关闭终端都不会停。常用操作：
    ```powershell
-   Get-ScheduledTask -TaskName FullstackSeed-Services            # 查看状态
-   Start-ScheduledTask -TaskName FullstackSeed-Services          # 手动拉起
-   Stop-ScheduledTask  -TaskName FullstackSeed-Services          # 停止任务（已起的进程需按端口结束）
+   Get-ScheduledTask -TaskName TaprootAI-Services            # 查看状态
+   Start-ScheduledTask -TaskName TaprootAI-Services          # 手动拉起
+   Stop-ScheduledTask  -TaskName TaprootAI-Services          # 停止任务（已起的进程需按端口结束）
    ```
 
 3. **电源不睡眠**：交流电源下睡眠、休眠、硬盘休眠均已设为「从不」（`powercfg /change standby-timeout-ac 0` 等），避免无人操作时服务随机器睡眠中断。显示器关闭时间不受影响，熄屏不影响服务。

@@ -43,8 +43,8 @@
   <Actions Context="Author">
     <Exec>
       <Command>C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</Command>
-      <Arguments>-NoProfile -ExecutionPolicy Bypass -File "D:\FullstackSeed\scripts\tunnel-watchdog.ps1"</Arguments>
-      <WorkingDirectory>D:\FullstackSeed\scripts</WorkingDirectory>
+      <Arguments>-NoProfile -ExecutionPolicy Bypass -File "D:\TaprootAI\scripts\tunnel-watchdog.ps1"</Arguments>
+      <WorkingDirectory>D:\TaprootAI\scripts</WorkingDirectory>
     </Exec>
   </Actions>
 </Task>

@@ -65,7 +65,7 @@ async function copyToken() { await navigator.clipboard.writeText(newToken.value)
 async function disableToken(row: Ali1688BrowserTokenInfo) { await ElMessageBox.confirm(`停用“${row.name}”？已配置此令牌的插件将无法继续回传。`, '停用采集令牌'); await revokeAli1688BrowserToken(row.id); await load(); }
 async function convertOne(row: Collected) { if (!shopId.value) { ElMessage.warning('请先选择 Temu 店铺'); return; } await createTemuListingDraft({ sourceProductId: row.id, shopId: shopId.value }); ElMessage.success('已生成 Temu 刊登草稿'); }
 async function convertSelected() { for (const row of selected.value) await convertOne(row); }
-function downloadExtension() { window.open('/downloads/fullstackseed-1688-collector.zip', '_blank'); }
+function downloadExtension() { window.open('/downloads/taprootai-1688-collector.zip', '_blank'); }
 onMounted(load);
 </script>
 

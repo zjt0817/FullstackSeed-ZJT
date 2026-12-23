@@ -132,7 +132,7 @@ starry_text2img_flux_ic   // FLUX
 
 ---
 
-## 8. 项目落点（FullstackSeed）
+## 8. 项目落点（TaprootAI）
 
 - 预设本体：`server/src/channels/miaoshou/temu/temu-1688-suite-presets.ts`（七槽 + 项目尺寸图，带 `【1688套图｜slot】` 标记）。
 - Prompt 组装：`server/src/ai-materials/ai-material.constants.ts` 的 `buildMaterialPrompt`；检测到 1688 标记时剥掉标记、追加 1688 总纲，不再叠暖调海报总纲。

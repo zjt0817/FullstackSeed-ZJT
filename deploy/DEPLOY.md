@@ -1,6 +1,6 @@
 # 服务器部署指南（正式环境）
 
-把 FullstackSeed 部署到一台云服务器，得到一个 7×24 运行的固定地址，不再依赖本地电脑。
+把 TaprootAI 部署到一台云服务器，得到一个 7×24 运行的固定地址，不再依赖本地电脑。
 
 ## 一、需要买什么
 
@@ -32,17 +32,17 @@ echo '/swapfile none swap sw 0 0' >> /etc/fstab
 
 ## 三、上传代码
 
-在**本地 Windows** 项目根目录（`D:\FullstackSeed` 的上一级）执行：
+在**本地 Windows** 项目根目录（`D:\TaprootAI` 的上一级）执行：
 
 ```bash
-tar --exclude=node_modules --exclude=dist --exclude=.git -czf seed.tar.gz FullstackSeed
+tar --exclude=node_modules --exclude=dist --exclude=.git -czf seed.tar.gz TaprootAI
 scp seed.tar.gz root@<服务器IP>:/root/
 ```
 
 在**服务器**上解压：
 
 ```bash
-cd /root && tar -xzf seed.tar.gz && cd FullstackSeed/deploy
+cd /root && tar -xzf seed.tar.gz && cd TaprootAI/deploy
 ```
 
 ## 四、配置环境变量
@@ -65,7 +65,7 @@ NODE_ENV=development                 # 首次部署保持 development
 ## 五、启动
 
 ```bash
-cd /root/FullstackSeed/deploy
+cd /root/TaprootAI/deploy
 docker compose up -d --build
 ```
 
@@ -110,7 +110,7 @@ certbot certonly --standalone -d your-domain.com
 ## 八、日常运维
 
 ```bash
-cd /root/FullstackSeed/deploy
+cd /root/TaprootAI/deploy
 
 docker compose ps                 # 查看状态
 docker compose logs -f web        # 前端日志
@@ -159,7 +159,7 @@ scp seed-data.sql seed-uploads.tar.gz root@<服务器IP>:/root/
 **2. 在服务器导入**（先在 `deploy/` 起容器）：
 
 ```bash
-cd /root/FullstackSeed/deploy
+cd /root/TaprootAI/deploy
 docker compose up -d mysql
 # 等 MySQL healthy 后再导入，避免连接被拒
 docker compose ps mysql

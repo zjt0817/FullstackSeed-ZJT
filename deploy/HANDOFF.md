@@ -1,8 +1,8 @@
-# FullstackSeed 交付手册（管理员 + 同事）
+# TaprootAI 交付手册（管理员 + 同事）
 
 > 适用场景：本机作为服务端、内网共享给同事使用，配合影刀 RPA 与 1688 采集插件。
 > 当前内网地址：`http://<服务器IP>:5173` ｜ 接口地址：`http://<服务器IP>:4000`
-> 机器重启后服务与隧道会自动拉起（计划任务 `FullstackSeed-Services`）。
+> 机器重启后服务与隧道会自动拉起（计划任务 `TaprootAI-Services`）。
 
 ---
 
@@ -40,7 +40,7 @@
 不需要单独发文件，让同事自己在页面下载：
 
 - 后台「1688 选品」页 →「下载浏览器插件」
-- 或直接访问 `http://<服务器IP>:5173/downloads/fullstackseed-1688-collector.zip`
+- 或直接访问 `http://<服务器IP>:5173/downloads/taprootai-1688-collector.zip`
 
 1.0.14 起，插件会从后台页面自动读取接口地址：让同事先打开后台页面，再点插件图标即可，不用手填 IP。令牌仍需各自生成后粘贴。
 
@@ -75,7 +75,7 @@ Header: x-1688-collector-token: <该同事自己的令牌>
 | 内容 | 来源 |
 | --- | --- |
 | 访问地址 | `http://<服务器IP>:5173` |
-| 本手册 | `D:\FullstackSeed\deploy\HANDOFF.md` |
+| 本手册 | `D:\TaprootAI\deploy\HANDOFF.md` |
 | 各自账号 | 用户名 + 初始密码，单独发 |
 | 各自令牌 | 让本人登录后台自己生成（推荐），或你生成后单发 |
 | 影刀包 | `.flow` + 配置文件 zip |
@@ -102,7 +102,7 @@ Header: x-1688-collector-token: <该同事自己的令牌>
 
 | 字段 | 填写内容 |
 | --- | --- |
-| FullstackSeed 地址 | `http://<服务器IP>:4000` |
+| TaprootAI 地址 | `http://<服务器IP>:4000` |
 | 采集插件令牌 | 自己在后台生成的那一个 |
 | 设备名（可选） | 例如 `婷姐电脑` |
 
@@ -151,9 +151,9 @@ Header: x-1688-collector-token: <该同事自己的令牌>
 | 场景 | 谁做 | 怎么做 |
 | --- | --- | --- |
 | 每天开机后 | 管理员 | 什么都不用做，计划任务会自动起隧道和服务 |
-| 想确认状态 / 换过网络 | 管理员 | 管理员身份运行 `D:\FullstackSeed\daily-start.ps1` |
-| 改完代码要发布 | 管理员 | `D:\FullstackSeed\publish.ps1`（编译 + 重启 + 提示要通知谁） |
-| 只重启服务 | 管理员 | `Start-ScheduledTask -TaskName FullstackSeed-Services` |
+| 想确认状态 / 换过网络 | 管理员 | 管理员身份运行 `D:\TaprootAI\daily-start.ps1` |
+| 改完代码要发布 | 管理员 | `D:\TaprootAI\publish.ps1`（编译 + 重启 + 提示要通知谁） |
+| 只重启服务 | 管理员 | `Start-ScheduledTask -TaskName TaprootAI-Services` |
 | 页面有更新 | 同事 | `Ctrl+Shift+R` |
 | 插件有更新 | 同事 | 重新下载 → 解压替换 → 扩展页点「重新加载」 |
 | 影刀流程有更新 | 管理员 | 重新导出 `.flow`，同事重新导入 |

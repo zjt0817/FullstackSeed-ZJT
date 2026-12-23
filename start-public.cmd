@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title FullstackSeed - 启动并发布到公网
+title TaprootAI - 启动并发布到公网
 
 set "MYSQL_BASE=D:\mysql-local\mysql\mysql-8.0.29-winx64"
 set "MYSQL_DATA=D:\mysql-local\data"
-set "ROOT=D:\FullstackSeed"
+set "ROOT=D:\TaprootAI"
 set "CF=D:\tools\cloudflared.exe"
 
 echo [1/5] 启动 MySQL ...
