@@ -51,6 +51,6 @@ describe('PublicConfigController.apiBaseUrl', () => {
     );
     expect(result.uploadPublicBaseUrl).toBe('');
     expect(result.webOrigin).toBe('');
-    expect(result.product).toBe('FullstackSeed');
+    expect(result.product).toBe('TaprootAI');
   });
 });

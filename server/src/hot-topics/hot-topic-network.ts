@@ -149,7 +149,7 @@ export async function fetchHotSourceText(
           Accept:
             'application/json, text/javascript, application/javascript, text/plain, text/html',
           'Accept-Encoding': 'identity',
-          'User-Agent': 'FullstackSeed-HotTopics/1.0',
+          'User-Agent': 'TaprootAI-HotTopics/1.0',
           ...(referer ? { Referer: referer } : {}),
           ...(cookie ? { Cookie: cookie } : {}),
         },

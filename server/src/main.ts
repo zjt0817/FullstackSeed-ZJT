@@ -123,8 +123,8 @@ async function bootstrap() {
 
     if (swaggerEnabled) {
       const config = new DocumentBuilder()
-        .setTitle('FullstackSeed API')
-        .setDescription('FullstackSeed 后端接口文档')
+        .setTitle('TaprootAI API')
+        .setDescription('TaprootAI 后端接口文档')
         .setVersion('1.0')
         .addBearerAuth()
         .build();

@@ -136,7 +136,7 @@ collectButton.addEventListener('click', async () => {
   } catch (error) {
     const raw = error?.message || '';
     state.textContent = /failed to fetch|networkerror|load failed/i.test(raw)
-      ? `连不上 ${target || '后端'}，请确认该地址的 FullstackSeed 后端已启动。`
+      ? `连不上 ${target || '后端'}，请确认该地址的 TaprootAI 后端已启动。`
       : (raw || '采集失败');
   }
   finally { collectButton.disabled = false; }

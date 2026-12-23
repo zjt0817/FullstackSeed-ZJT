@@ -1,7 +1,7 @@
 {
   "name": "server",
   "version": "0.0.1",
-  "description": "FullstackSeed backend (NestJS)",
+  "description": "TaprootAI backend (NestJS)",
   "author": "",
   "private": true,
   "license": "UNLICENSED",

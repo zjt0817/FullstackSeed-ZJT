@@ -71,7 +71,7 @@ async function handleLogin() {
   <div class="login flex items-center justify-center">
     <el-card class="login__card">
       <template #header>
-        <div class="login__title text-center font-bold">FullstackSeed 管理后台</div>
+        <div class="login__title text-center font-bold">TaprootAI 管理后台</div>
       </template>
       <Form
         ref="formRef"

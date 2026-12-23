@@ -19,7 +19,7 @@ const state = document.getElementById('state');
 function readForm() {
   const url = baseUrl.value.trim().replace(/\/+$/, '');
   const token = tokenInput.value.trim();
-  if (!url) throw new Error('请填写 FullstackSeed 地址');
+  if (!url) throw new Error('请填写 TaprootAI 地址');
   let parsed;
   try { parsed = new URL(url); } catch { throw new Error('地址格式不正确，需要以 http:// 或 https:// 开头'); }
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('地址需要以 http:// 或 https:// 开头');
@@ -32,7 +32,7 @@ document.getElementById('save').addEventListener('click', async () => {
     const { url, parsed, token } = readForm();
     const origin = `${parsed.protocol}//${parsed.host}/*`;
     const granted = await chrome.permissions.request({ origins: [origin] });
-    if (!granted) throw new Error('需要允许插件连接此 FullstackSeed 地址');
+    if (!granted) throw new Error('需要允许插件连接此 TaprootAI 地址');
     const deviceName = deviceInput.value.trim();
     const client = await FS1688.ensure();
     await chrome.storage.local.set({
@@ -55,7 +55,7 @@ document.getElementById('test').addEventListener('click', async () => {
     const { url, parsed, token } = readForm();
     // 未授权过该地址时先申请权限，否则 fetch 会被 CORS 挡掉
     const granted = await chrome.permissions.request({ origins: [`${parsed.protocol}//${parsed.host}/*`] }).catch(() => true);
-    if (!granted) throw new Error('需要允许插件连接此 FullstackSeed 地址');
+    if (!granted) throw new Error('需要允许插件连接此 TaprootAI 地址');
     const client = await FS1688.payload();
     // 设备名可能含中文，HTTP 头只允许 ASCII，所以走查询参数
     const label = encodeURIComponent(FS1688.describe(client));
@@ -70,7 +70,7 @@ document.getElementById('test').addEventListener('click', async () => {
   } catch (error) {
     const raw = error?.message || '';
     state.textContent = /failed to fetch|networkerror|load failed/i.test(raw)
-      ? '连不上该地址，请确认 FullstackSeed 后端已启动，且已允许插件访问该地址'
+      ? '连不上该地址，请确认 TaprootAI 后端已启动，且已允许插件访问该地址'
       : (raw || '连接失败');
   } finally { button.disabled = false; }
 });

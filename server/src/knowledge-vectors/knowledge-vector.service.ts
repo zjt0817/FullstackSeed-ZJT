@@ -106,7 +106,7 @@ export class KnowledgeVectorService {
         name: config.collectionName,
         embeddingFunction: null,
         metadata: {
-          source: 'FullstackSeed',
+          source: 'TaprootAI',
           purpose: 'knowledge-base',
         },
       });

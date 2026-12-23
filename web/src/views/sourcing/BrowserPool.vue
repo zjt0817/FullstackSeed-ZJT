@@ -17,7 +17,7 @@
         <el-button size="small" :loading="creating" @click="makeToken('Chrome 采集器')">为 Chrome 生成令牌</el-button>
         <span class="hint">两个浏览器可共用同一个令牌，也可以各生成一个以便区分来源</span>
       </div>
-      <div class="guide">安装后，在插件设置中填写 FullstackSeed 地址和令牌；登录 1688 并打开商品页或搜索结果页，再点击“采集当前页”。</div>
+      <div class="guide">安装后，在插件设置中填写 TaprootAI 地址和令牌；登录 1688 并打开商品页或搜索结果页，再点击“采集当前页”。</div>
       <el-alert v-if="newToken" type="warning" :closable="false" show-icon class="new-token">
         <template #title>新令牌只显示这一次，请立即复制并粘贴到插件设置</template>
         <div class="token-line"><code>{{ newToken }}</code><el-button size="small" @click="copyToken">复制令牌</el-button></div>
@@ -58,7 +58,7 @@ import type { Ali1688BrowserTokenInfo, TemuShopOption } from '@/api/sourcing';
 
 type Collected = { id: number; offerId: string; title: string; imageUrl: string | null; detailUrl: string; collectedAt: string; source: string; client?: string | null };
 const rows = ref<Collected[]>([]), tokens = ref<Ali1688BrowserTokenInfo[]>([]), shops = ref<TemuShopOption[]>([]), selected = ref<Collected[]>([]);
-const total = ref(0), page = ref(1), pageSize = ref(20), loading = ref(false), creating = ref(false), tokenName = ref('FullstackSeed 1688 采集器'), newToken = ref(''), shopId = ref<number>();
+const total = ref(0), page = ref(1), pageSize = ref(20), loading = ref(false), creating = ref(false), tokenName = ref('TaprootAI 1688 采集器'), newToken = ref(''), shopId = ref<number>();
 async function load() { loading.value = true; try { const [products, tokenList, shopList] = await Promise.all([listCollectedSourcingProducts({ page: page.value, pageSize: pageSize.value }), listAli1688BrowserTokens(), listTemuShops()]); rows.value = products.list; total.value = products.total; tokens.value = tokenList; shops.value = shopList.filter((s) => s.channel.toLowerCase() === 'temu' && s.isEnabled); } finally { loading.value = false; } }
 async function makeToken(name?: string) { creating.value = true; try { const result = await createAli1688BrowserToken((name ?? tokenName.value).trim() || '1688采集器'); newToken.value = result.token; await load(); } finally { creating.value = false; } }
 async function copyToken() { await navigator.clipboard.writeText(newToken.value); ElMessage.success('已复制令牌'); }

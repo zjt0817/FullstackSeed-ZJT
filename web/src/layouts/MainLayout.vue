@@ -70,7 +70,7 @@ async function handleLogout() {
 <template>
   <el-container class="layout">
     <el-aside :width="isCollapse ? '64px' : '210px'" class="layout__aside">
-      <div class="layout__logo">{{ isCollapse ? 'FS' : 'FullstackSeed' }}</div>
+      <div class="layout__logo">{{ isCollapse ? 'TA' : 'TaprootAI' }}</div>
       <div v-if="!isCollapse" class="layout__menu-search">
         <el-input
           v-model="menuSearch"

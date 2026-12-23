@@ -74,7 +74,7 @@ export class VectorConfigsService {
     });
     const [embedding] = await this.providersService.callEmbedding({
       target,
-      input: ['FullstackSeed 向量维度检测'],
+      input: ['TaprootAI 向量维度检测'],
       embeddingDimension: this.resolveEmbeddingDimension(
         dto.embeddingDimension,
       ),

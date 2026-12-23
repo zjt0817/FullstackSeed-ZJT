@@ -20,7 +20,7 @@ export class PublicConfigController {
   @ApiOperation({ summary: '运行时配置（前端/插件自动发现后端地址）' })
   getConfig(@Req() req: Request) {
     return {
-      product: 'FullstackSeed',
+      product: 'TaprootAI',
       apiBaseUrl: this.resolveApiBase(req),
       uploadPublicBaseUrl: this.trimUrl(
         this.configService.get<string>('UPLOAD_PUBLIC_BASE_URL', ''),
