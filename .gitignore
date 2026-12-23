@@ -23,6 +23,9 @@ browser-extension/miaoshou-official/
 # 模板升级前的本地备份快照
 server/scripts/backups/
 
+# 本地分析/导出产物
+/output/
+
 # 本地构建产物
 deploy/dist/
 

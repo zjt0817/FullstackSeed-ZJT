@@ -1,5 +1,14 @@
 # CHANGELOG
 
+### 2026-12-23 更名 TaprootAI 并迁为完全独立仓库
+
+- 仓库更名：`zjt0817/FullstackSeed-ZJT` → [`zjt0817/TaprootAI`](https://github.com/zjt0817/TaprootAI)，删除旧 fork `zjt0817/FullstackSeed`，移除本地 `upstream` / `fork` 远程与所有上游关联；`.git/shallow` 历史无须再保留在配置中。
+- 品牌统一：管理后台标题 / Logo（`TA`）/ 登录页 / `appName`、1688 插件 manifest 与提示文案、Swagger、`public-config` 的 `product`、后端描述与向量检测文案、热榜 User-Agent 全部改为 `TaprootAI`；GitHub Description 与 Topics 同步更新。
+- 运行标识迁移：浏览器扩展安装包改名 `taprootai-1688-collector.zip` 并升至 `1.0.15`；跨端约定 `<meta name="fullstackseed-api">` 改为 `taprootai-api`；本机目录 `D:\FullstackSeed` → `D:\TaprootAI`，备份目录 `C:\FullstackSeedBackups` → `C:\TaprootAIBackups`，计划任务 `FullstackSeed-*` → `TaprootAI-*`。
+- 保留不变（涉及既有数据/登录态）：数据库名 `fullstack_seed`、JWT 兜底密钥 `fullstack_seed_secret`、抖音 Cookie 加密 AAD、ComfyUI 任务前缀 `fullstack-seed-`。
+- 说明：扩展没有 `update_url`，已装旧版 1.0.14 的同事需重新下载并解压覆盖后在扩展管理页点「重新加载」；CHANGELOG 历史条目保留旧名不改写。
+- 验证：后端 `build` + 全量单测、前端 `type-check` + `npm test` + `build` 在 GitHub Actions 连续两个提交均为 success；本机 `TaprootAI-Services` LastResult=0，4000/5173 正常，`/api/public-config` 返回 `product=TaprootAI`，新插件包可下载；`TaprootAI-Backup` 手动触发验证通过。
+
 ### 2026-12-07 迁移主仓库到 `zjt0817/FullstackSeed-ZJT`
 
 - 代码托管迁到 [`zjt0817/FullstackSeed-ZJT`](https://github.com/zjt0817/FullstackSeed-ZJT)：不再是 fork，独立仓库承载全量 503 个提交历史。
